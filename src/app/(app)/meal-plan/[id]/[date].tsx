@@ -1,0 +1,265 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+
+import { HeaderButton } from '@/components/header-button';
+import { AddToListModal } from '@/components/list-picker';
+import { ThemedText } from '@/components/themed-text';
+import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { fetchMeal } from '@/hooks/data';
+import { useTheme } from '@/hooks/use-theme';
+import { isISODate, parseISODate, shortDate, weekdayName } from '@/lib/dates';
+import { errorMessage, supabase } from '@/lib/supabase';
+
+type DraftIngredient = { key: string; name: string; quantity: string };
+
+let keyCounter = 0;
+const newKey = () => `ing-${++keyCounter}`;
+
+/** Legger på https:// hvis brukeren skrev f.eks. «matprat.no/...». Tom streng gir null. */
+function normalizeUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+export default function MealEditScreen() {
+  const { id: planId, date } = useLocalSearchParams<{ id: string; date: string }>();
+  const theme = useTheme();
+  const [loading, setLoading] = useState(true);
+  const [mealId, setMealId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [url, setUrl] = useState('');
+  const [ingredients, setIngredients] = useState<DraftIngredient[]>([]);
+  const [newName, setNewName] = useState('');
+  const [newQty, setNewQty] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const validDate = isISODate(date);
+
+  useEffect(() => {
+    if (!validDate) return;
+    fetchMeal(planId, date)
+      .then((result) => {
+        if (result) {
+          setMealId(result.meal.id);
+          setTitle(result.meal.title);
+          setDescription(result.meal.description ?? '');
+          setUrl(result.meal.recipe_url ?? '');
+          setIngredients(
+            result.ingredients.map((i) => ({ key: newKey(), name: i.name, quantity: i.quantity ?? '' }))
+          );
+        }
+      })
+      .catch((e) => Alert.alert('Kunne ikke hente måltidet', errorMessage(e)))
+      .finally(() => setLoading(false));
+  }, [planId, date, validDate]);
+
+  const addIngredient = () => {
+    const name = newName.trim();
+    if (!name) return;
+    setIngredients((prev) => [...prev, { key: newKey(), name, quantity: newQty.trim() }]);
+    setNewName('');
+    setNewQty('');
+  };
+
+  /** Lagrer måltid og ingredienser. Returnerer måltidets id, eller null ved feil. */
+  const save = async (): Promise<string | null> => {
+    setSaving(true);
+    try {
+      const { data, error } = await supabase
+        .from('meals')
+        .upsert(
+          {
+            meal_plan_id: planId,
+            date,
+            title: title.trim(),
+            description: description.trim() || null,
+            recipe_url: normalizeUrl(url),
+          },
+          { onConflict: 'meal_plan_id,date' }
+        )
+        .select('id')
+        .single();
+      if (error) throw error;
+
+      // Ingredienslista erstattes i sin helhet; enkelt og godt nok for korte lister.
+      const del = await supabase.from('meal_ingredients').delete().eq('meal_id', data.id);
+      if (del.error) throw del.error;
+      if (ingredients.length > 0) {
+        const ins = await supabase.from('meal_ingredients').insert(
+          ingredients.map((i, position) => ({
+            meal_id: data.id,
+            name: i.name,
+            quantity: i.quantity || null,
+            position,
+          }))
+        );
+        if (ins.error) throw ins.error;
+      }
+      setMealId(data.id);
+      return data.id;
+    } catch (e) {
+      const message = errorMessage(e);
+      Alert.alert(
+        'Kunne ikke lagre',
+        message.includes('recipe_url') ? 'Oppskriftslenken ser ikke ut som en gyldig nettadresse.' : message
+      );
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAndClose = async () => {
+    if (await save()) router.back();
+  };
+
+  const saveAndAddToList = async () => {
+    if (await save()) setPickerOpen(true);
+  };
+
+  const removeMeal = () =>
+    Alert.alert('Slette måltidet?', 'Beskrivelse, lenke og ingredienser for dagen fjernes.', [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: 'Slett',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.from('meals').delete().eq('id', mealId);
+          if (error) Alert.alert('Kunne ikke slette', errorMessage(error));
+          else router.back();
+        },
+      },
+    ]);
+
+  if (!validDate) return <Empty>Ugyldig dato.</Empty>;
+
+  const day = parseISODate(date);
+  const normalizedUrl = normalizeUrl(url);
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={100}>
+      <Stack.Screen
+        options={{
+          title: `${weekdayName(day)} ${shortDate(day)}`,
+          headerRight: () => <HeaderButton title={saving ? 'Lagrer…' : 'Lagre'} onPress={saveAndClose} />,
+        }}
+      />
+      {loading ? (
+        <Loading />
+      ) : (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Label>Hva skal vi spise?</Label>
+          <TextField placeholder="F.eks. Taco" value={title} onChangeText={setTitle} maxLength={200} />
+
+          <Label>Beskrivelse</Label>
+          <TextField
+            placeholder="Notater, tilbehør, hvem som lager mat …"
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            maxLength={5000}
+          />
+
+          <Label>Lenke til oppskrift (valgfritt)</Label>
+          <TextField
+            placeholder="https://…"
+            value={url}
+            onChangeText={setUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            textContentType="URL"
+          />
+          {normalizedUrl ? (
+            <Button
+              title="Åpne oppskrift"
+              variant="secondary"
+              onPress={() =>
+                WebBrowser.openBrowserAsync(normalizedUrl).catch((e) =>
+                  Alert.alert('Kunne ikke åpne lenken', errorMessage(e))
+                )
+              }
+            />
+          ) : null}
+
+          <Label>Ingredienser</Label>
+          {ingredients.map((ing) => (
+            <View key={ing.key} style={[styles.ingredient, { backgroundColor: theme.backgroundElement }]}>
+              <ThemedText style={styles.flex}>{ing.name}</ThemedText>
+              {ing.quantity ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {ing.quantity}
+                </ThemedText>
+              ) : null}
+              <Pressable
+                hitSlop={8}
+                accessibilityLabel={`Fjern ${ing.name}`}
+                onPress={() => setIngredients((prev) => prev.filter((i) => i.key !== ing.key))}>
+                <ThemedText style={{ color: theme.danger }}>✕</ThemedText>
+              </Pressable>
+            </View>
+          ))}
+          <View style={styles.inline}>
+            <TextField
+              style={styles.flex}
+              placeholder="Ingrediens"
+              value={newName}
+              onChangeText={setNewName}
+              onSubmitEditing={addIngredient}
+              submitBehavior="submit"
+            />
+            <TextField
+              style={styles.qty}
+              placeholder="Mengde"
+              value={newQty}
+              onChangeText={setNewQty}
+              onSubmitEditing={addIngredient}
+              submitBehavior="submit"
+            />
+            <Button title="+" onPress={addIngredient} disabled={!newName.trim()} accessibilityLabel="Legg til ingrediens" />
+          </View>
+
+          <View style={styles.actions}>
+            <Button title="Lagre" onPress={saveAndClose} loading={saving} />
+            <Button
+              title="Lagre og legg ingredienser i handleliste"
+              variant="secondary"
+              onPress={saveAndAddToList}
+              disabled={ingredients.length === 0 || saving}
+            />
+            {mealId ? <Button title="Slett måltid" variant="danger" onPress={removeMeal} /> : null}
+          </View>
+        </ScrollView>
+      )}
+
+      {mealId ? (
+        <AddToListModal visible={pickerOpen} mealIds={[mealId]} onClose={() => setPickerOpen(false)} />
+      ) : null}
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  content: { padding: Spacing.three, gap: Spacing.two, paddingBottom: Spacing.six },
+  ingredient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: 10,
+  },
+  inline: { flexDirection: 'row', gap: Spacing.two },
+  qty: { width: 90 },
+  actions: { gap: Spacing.two, marginTop: Spacing.four },
+});

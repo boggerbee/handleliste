@@ -1,0 +1,173 @@
+import * as Linking from 'expo-linking';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { TARGETS, useCollection, useMembers } from '@/hooks/data';
+import { useTheme } from '@/hooks/use-theme';
+import { useUserId } from '@/lib/auth';
+import { errorMessage, supabase } from '@/lib/supabase';
+import type { Member, ShareTarget } from '@/lib/types';
+
+export default function ShareScreen() {
+  const params = useLocalSearchParams<{ type: string; id: string }>();
+  const type: ShareTarget = params.type === 'meal_plan' ? 'meal_plan' : 'list';
+  const id = params.id;
+  const t = TARGETS[type];
+  const theme = useTheme();
+  const userId = useUserId();
+
+  const { data: target, loading } = useCollection(type, id);
+  const { data: members } = useMembers(type, id);
+  const [nameDraft, setName] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (loading && !target) return <Loading />;
+  if (!target) return <Empty>Finner ikke {t.noun}.</Empty>;
+
+  const isOwner = target.owner_id === userId;
+  const name = nameDraft ?? target.name;
+
+  const rename = async () => {
+    const { error } = await supabase.from(t.table).update({ name: name.trim() }).eq('id', id);
+    if (error) Alert.alert('Kunne ikke endre navn', errorMessage(error));
+    else setName(null);
+  };
+
+  const createInvite = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.rpc('create_invite', { [t.rpcArg]: id });
+    setBusy(false);
+    if (error) Alert.alert('Kunne ikke lage invitasjon', errorMessage(error));
+    else setCode(data as string);
+  };
+
+  const shareInvite = (inviteCode: string) => {
+    const link = Linking.createURL(`join/${inviteCode}`);
+    Share.share({
+      message:
+        `Bli med i ${t.noun} «${target.name}» i Handleliste-appen!\n\n` +
+        `Åpne lenken: ${link}\n` +
+        `…eller skriv inn koden ${inviteCode} i appen. Koden gjelder i 7 dager.`,
+    });
+  };
+
+  const removeMember = (member: Member) => {
+    const self = member.user_id === userId;
+    const who = member.profiles?.display_name ?? 'medlemmet';
+    Alert.alert(self ? `Forlate ${t.noun}?` : `Fjerne ${who}?`, undefined, [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: self ? 'Forlat' : 'Fjern',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase
+            .from(t.membersTable)
+            .delete()
+            .eq(t.fk, id)
+            .eq('user_id', member.user_id);
+          if (error) Alert.alert('Noe gikk galt', errorMessage(error));
+          else if (self) router.dismissTo('/');
+        },
+      },
+    ]);
+  };
+
+  const deleteTarget = () =>
+    Alert.alert(`Slette ${t.noun}?`, 'Dette sletter den for alle medlemmer og kan ikke angres.', [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: 'Slett',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.from(t.table).delete().eq('id', id);
+          if (error) Alert.alert('Kunne ikke slette', errorMessage(error));
+          else router.dismissTo('/');
+        },
+      },
+    ]);
+
+  const me = members?.find((m) => m.user_id === userId);
+
+  return (
+    <ScrollView
+      style={{ backgroundColor: theme.background }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled">
+      <Label>Navn</Label>
+      <View style={styles.inline}>
+        <TextField style={styles.flex} value={name} onChangeText={setName} maxLength={100} />
+        <Button
+          title="Lagre"
+          variant="secondary"
+          onPress={rename}
+          disabled={!name.trim() || name.trim() === target.name}
+        />
+      </View>
+
+      <Label>Inviter</Label>
+      {code ? (
+        <View style={[styles.codeBox, { backgroundColor: theme.backgroundElement }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Invitasjonskode (gyldig i 7 dager)
+          </ThemedText>
+          <ThemedText selectable style={styles.code}>
+            {code}
+          </ThemedText>
+          <Button title="Send invitasjon" onPress={() => shareInvite(code)} />
+        </View>
+      ) : (
+        <Button title="Lag invitasjon" onPress={createInvite} loading={busy} />
+      )}
+
+      <Label>Medlemmer</Label>
+      {(members ?? []).map((m) => (
+        <View key={m.user_id} style={[styles.member, { backgroundColor: theme.backgroundElement }]}>
+          <ThemedText style={styles.flex}>
+            {m.profiles?.display_name || 'Uten navn'}
+            {m.user_id === userId ? ' (deg)' : ''}
+          </ThemedText>
+          {m.role === 'owner' ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Eier
+            </ThemedText>
+          ) : isOwner ? (
+            <Pressable onPress={() => removeMember(m)} hitSlop={8}>
+              <ThemedText type="small" style={{ color: theme.danger }}>
+                Fjern
+              </ThemedText>
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+
+      <View style={styles.danger}>
+        {isOwner ? (
+          <Button title={`Slett ${t.noun}`} variant="danger" onPress={deleteTarget} />
+        ) : me ? (
+          <Button title={`Forlat ${t.noun}`} variant="danger" onPress={() => removeMember(me)} />
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  content: { padding: Spacing.three, gap: Spacing.two, paddingBottom: Spacing.six },
+  inline: { flexDirection: 'row', gap: Spacing.two, alignItems: 'center' },
+  codeBox: { padding: Spacing.three, borderRadius: 12, gap: Spacing.two, alignItems: 'stretch' },
+  code: { fontSize: 32, lineHeight: 40, fontWeight: 700, letterSpacing: 4, textAlign: 'center' },
+  member: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    borderRadius: 12,
+  },
+  danger: { marginTop: Spacing.five },
+});

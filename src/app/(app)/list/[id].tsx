@@ -1,0 +1,218 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { HeaderButton } from '@/components/header-button';
+import { ThemedText } from '@/components/themed-text';
+import { Button, Empty, ErrorText, Loading, TextField } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useCollection, useItems } from '@/hooks/data';
+import { useTheme } from '@/hooks/use-theme';
+import { useUserId } from '@/lib/auth';
+import { errorMessage, supabase } from '@/lib/supabase';
+import type { Item } from '@/lib/types';
+
+export default function ListScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const theme = useTheme();
+  const userId = useUserId();
+  const { data: list, loading: listLoading } = useCollection('list', id);
+  const { data: items, setData: setItems, loading, error, refetch } = useItems(id);
+  const [name, setName] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const unchecked = (items ?? []).filter((i) => !i.checked);
+  const checked = (items ?? []).filter((i) => i.checked);
+
+  const update = (itemId: string, patch: Partial<Item>) =>
+    setItems((prev) => prev?.map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
+
+  const add = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setName('');
+    setQuantity('');
+    nameRef.current?.focus();
+    const { error } = await supabase
+      .from('items')
+      .insert({ list_id: id, name: trimmed, quantity: quantity.trim() || null });
+    if (error) Alert.alert('Kunne ikke legge til', errorMessage(error));
+    refetch();
+  };
+
+  const toggle = async (item: Item) => {
+    const patch = { checked: !item.checked, checked_by: item.checked ? null : userId };
+    update(item.id, patch); // optimistisk
+    const { error } = await supabase.from('items').update(patch).eq('id', item.id);
+    if (error) {
+      Alert.alert('Kunne ikke oppdatere', errorMessage(error));
+      refetch();
+    }
+  };
+
+  const remove = (item: Item) =>
+    Alert.alert(`Slette «${item.name}»?`, undefined, [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: 'Slett',
+        style: 'destructive',
+        onPress: async () => {
+          setItems((prev) => prev?.filter((i) => i.id !== item.id));
+          const { error } = await supabase.from('items').delete().eq('id', item.id);
+          if (error) Alert.alert('Kunne ikke slette', errorMessage(error));
+          refetch();
+        },
+      },
+    ]);
+
+  const clearChecked = async () => {
+    const ids = checked.map((i) => i.id);
+    setItems((prev) => prev?.filter((i) => !i.checked));
+    const { error } = await supabase.from('items').delete().in('id', ids);
+    if (error) Alert.alert('Kunne ikke fjerne', errorMessage(error));
+    refetch();
+  };
+
+  if (!listLoading && list === null) {
+    return (
+      <View style={styles.missing}>
+        <Stack.Screen options={{ title: '' }} />
+        <Empty>Lista finnes ikke lenger, eller du har ikke tilgang til den.</Empty>
+      </View>
+    );
+  }
+
+  const renderItem = ({ item }: { item: Item }) => (
+    <Pressable
+      onPress={() => toggle(item)}
+      onLongPress={() => remove(item)}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: item.checked }}
+      style={({ pressed }) => [
+        styles.item,
+        { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
+      ]}>
+      <View
+        style={[
+          styles.checkbox,
+          { borderColor: item.checked ? theme.tint : theme.textSecondary },
+          item.checked && { backgroundColor: theme.tint },
+        ]}>
+        {item.checked ? <ThemedText style={{ color: theme.onTint, fontSize: 14 }}>✓</ThemedText> : null}
+      </View>
+      <ThemedText
+        style={[styles.itemName, item.checked && styles.done]}
+        themeColor={item.checked ? 'textSecondary' : 'text'}>
+        {item.name}
+      </ThemedText>
+      {item.quantity ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {item.quantity}
+        </ThemedText>
+      ) : null}
+    </Pressable>
+  );
+
+  return (
+    <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }]} edges={['bottom']}>
+      <Stack.Screen
+        options={{
+          title: list?.name ?? '',
+          headerRight: () => (
+            <HeaderButton
+              title="Del"
+              onPress={() => router.push({ pathname: '/share', params: { type: 'list', id } })}
+            />
+          ),
+        }}
+      />
+      <View style={[styles.addRow, { borderColor: theme.border }]}>
+        <TextField
+          ref={nameRef}
+          style={styles.flex}
+          placeholder="Legg til vare"
+          value={name}
+          onChangeText={setName}
+          onSubmitEditing={add}
+          submitBehavior="submit"
+          returnKeyType="done"
+        />
+        <TextField
+          style={styles.qty}
+          placeholder="Antall"
+          value={quantity}
+          onChangeText={setQuantity}
+          onSubmitEditing={add}
+          submitBehavior="submit"
+        />
+        <Button title="+" onPress={add} disabled={!name.trim()} accessibilityLabel="Legg til" />
+      </View>
+      <ErrorText>{error}</ErrorText>
+      {loading && !items ? (
+        <Loading />
+      ) : (
+        <FlatList
+          data={[...unchecked, ...checked]}
+          keyExtractor={(i) => i.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<Empty>Lista er tom. Legg til noe over.</Empty>}
+          ListFooterComponent={
+            checked.length > 0 ? (
+              <View style={styles.footer}>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
+                  Trykk for å huke av · hold inne for å slette
+                </ThemedText>
+                <Button
+                  title={`Fjern avhukede (${checked.length})`}
+                  variant="secondary"
+                  onPress={clearChecked}
+                />
+              </View>
+            ) : (unchecked.length > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
+                Trykk for å huke av · hold inne for å slette
+              </ThemedText>
+            ) : undefined)
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  missing: { flex: 1, padding: Spacing.four },
+  addRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  qty: { width: 80 },
+  list: { padding: Spacing.three, gap: Spacing.two },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    borderRadius: 12,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemName: { flex: 1 },
+  done: { textDecorationLine: 'line-through' },
+  footer: { gap: Spacing.two, marginTop: Spacing.three },
+  hint: { textAlign: 'center', marginTop: Spacing.two },
+});
