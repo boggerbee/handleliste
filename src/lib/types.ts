@@ -29,6 +29,7 @@ export type Meal = {
   title: string;
   description: string | null;
   recipe_url: string | null;
+  image_url: string | null;
 };
 
 export type MealIngredient = {

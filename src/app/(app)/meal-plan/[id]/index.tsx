@@ -1,5 +1,6 @@
+import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -10,7 +11,12 @@ import { Button, Empty, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useCollection, useWeekMeals } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
+import { fetchRecipeImage } from '@/lib/recipe-image';
+import { supabase } from '@/lib/supabase';
 import { addDays, shortDate, startOfWeek, toISODate, weekdayName, weekNumber } from '@/lib/dates';
+
+// Måltider vi allerede har prøvd å finne bilde for i denne økten (unngår gjentatte forsøk).
+const imageAttempted = new Set<string>();
 
 export default function MealPlanScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -29,6 +35,25 @@ export default function MealPlanScreen() {
   const mealIdsWithIngredients = (meals ?? [])
     .filter((m) => (m.meal_ingredients[0]?.count ?? 0) > 0)
     .map((m) => m.id);
+
+  // Måltider lagret før bildestøtten fantes: hent bilde i bakgrunnen og lagre det.
+  // Sanntidsabonnementet henter uka på nytt når raden oppdateres.
+  useEffect(() => {
+    for (const meal of meals ?? []) {
+      if (!meal.recipe_url || meal.image_url || imageAttempted.has(meal.id)) continue;
+      imageAttempted.add(meal.id);
+      const recipeUrl = meal.recipe_url;
+      void fetchRecipeImage(recipeUrl).then(async (imageUrl) => {
+        if (!imageUrl) return;
+        await supabase
+          .from('meals')
+          .update({ image_url: imageUrl })
+          .eq('id', meal.id)
+          .eq('recipe_url', recipeUrl)
+          .is('image_url', null);
+      });
+    }
+  }, [meals]);
 
   if (!planLoading && plan === null) {
     return (
@@ -104,6 +129,15 @@ export default function MealPlanScreen() {
                   </ThemedText>
                 ) : null}
               </View>
+              {meal?.image_url ? (
+                <Image
+                  source={meal.image_url}
+                  style={[styles.thumb, { backgroundColor: theme.backgroundSelected }]}
+                  contentFit="cover"
+                  transition={200}
+                  accessibilityIgnoresInvertColors
+                />
+              ) : null}
             </Pressable>
           );
         })}
@@ -146,5 +180,6 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   dayLabel: { width: 72 },
+  thumb: { width: 64, height: 64, borderRadius: 8 },
   addAll: { marginTop: Spacing.three },
 });

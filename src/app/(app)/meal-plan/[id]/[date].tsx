@@ -1,4 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -10,6 +11,7 @@ import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { fetchMeal } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
+import { fetchRecipeImage } from '@/lib/recipe-image';
 import { isISODate, parseISODate, shortDate, weekdayName } from '@/lib/dates';
 import { errorMessage, supabase } from '@/lib/supabase';
 
@@ -33,6 +35,8 @@ export default function MealEditScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [url, setUrl] = useState('');
+  // Forhåndsvisningsbilde og hvilken oppskriftslenke det ble hentet for.
+  const [image, setImage] = useState<{ forUrl: string | null; url: string | null }>({ forUrl: null, url: null });
   const [ingredients, setIngredients] = useState<DraftIngredient[]>([]);
   const [newName, setNewName] = useState('');
   const [newQty, setNewQty] = useState('');
@@ -50,6 +54,7 @@ export default function MealEditScreen() {
           setTitle(result.meal.title);
           setDescription(result.meal.description ?? '');
           setUrl(result.meal.recipe_url ?? '');
+          if (result.meal.image_url) setImage({ forUrl: result.meal.recipe_url, url: result.meal.image_url });
           setIngredients(
             result.ingredients.map((i) => ({ key: newKey(), name: i.name, quantity: i.quantity ?? '' }))
           );
@@ -67,10 +72,21 @@ export default function MealEditScreen() {
     setNewQty('');
   };
 
+  /** Henter bilde for lenken hvis vi ikke allerede har gjort det. */
+  const imageFor = async (recipeUrl: string | null): Promise<string | null> => {
+    if (!recipeUrl) return null;
+    if (image.forUrl === recipeUrl) return image.url;
+    const found = await fetchRecipeImage(recipeUrl);
+    setImage({ forUrl: recipeUrl, url: found });
+    return found;
+  };
+
   /** Lagrer måltid og ingredienser. Returnerer måltidets id, eller null ved feil. */
   const save = async (): Promise<string | null> => {
     setSaving(true);
     try {
+      const recipeUrl = normalizeUrl(url);
+      const imageUrl = await imageFor(recipeUrl);
       const { data, error } = await supabase
         .from('meals')
         .upsert(
@@ -79,7 +95,8 @@ export default function MealEditScreen() {
             date,
             title: title.trim(),
             description: description.trim() || null,
-            recipe_url: normalizeUrl(url),
+            recipe_url: recipeUrl,
+            image_url: imageUrl,
           },
           { onConflict: 'meal_plan_id,date' }
         )
@@ -141,6 +158,10 @@ export default function MealEditScreen() {
 
   const day = parseISODate(date);
   const normalizedUrl = normalizeUrl(url);
+  const openRecipe = () => {
+    if (!normalizedUrl) return;
+    WebBrowser.openBrowserAsync(normalizedUrl).catch((e) => Alert.alert('Kunne ikke åpne lenken', errorMessage(e)));
+  };
 
   return (
     <KeyboardAvoidingView
@@ -178,16 +199,23 @@ export default function MealEditScreen() {
             autoCorrect={false}
             keyboardType="url"
             textContentType="URL"
+            onEndEditing={() => void imageFor(normalizeUrl(url))}
           />
+          {normalizedUrl && image.forUrl === normalizedUrl && image.url ? (
+            <Pressable onPress={openRecipe} accessibilityLabel="Åpne oppskrift">
+              <Image
+                source={image.url}
+                style={[styles.preview, { backgroundColor: theme.backgroundElement }]}
+                contentFit="cover"
+                transition={200}
+              />
+            </Pressable>
+          ) : null}
           {normalizedUrl ? (
             <Button
               title="Åpne oppskrift"
               variant="secondary"
-              onPress={() =>
-                WebBrowser.openBrowserAsync(normalizedUrl).catch((e) =>
-                  Alert.alert('Kunne ikke åpne lenken', errorMessage(e))
-                )
-              }
+              onPress={openRecipe}
             />
           ) : null}
 
@@ -261,5 +289,6 @@ const styles = StyleSheet.create({
   },
   inline: { flexDirection: 'row', gap: Spacing.two },
   qty: { width: 90 },
+  preview: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12 },
   actions: { gap: Spacing.two, marginTop: Spacing.four },
 });
