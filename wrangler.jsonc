@@ -1,0 +1,11 @@
+// Cloudflare Workers (statiske filer) for webversjonen på mplan.kreutzer.no.
+// Bygges av Workers Builds fra GitHub: byggkommando `npx expo export -p web`, deretter `npx wrangler deploy`.
+{
+  "name": "mplan",
+  "compatibility_date": "2026-12-28",
+  "assets": {
+    "directory": "./dist/",
+    // Ukjente stier (f.eks. /join/KODE, /meals) får index.html, så Expo Router kan ta over.
+    "not_found_handling": "single-page-application"
+  }
+}

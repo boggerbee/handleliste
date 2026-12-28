@@ -45,11 +45,13 @@ npx expo start --web     # utvikling i nettleseren
 npm run build:web        # bygger til dist/
 ```
 
-**Publisering:** Cloudflare Pages koblet til GitHub-repoet bygger og publiserer automatisk ved push til `main`.
-- Byggkommando `npx expo export -p web`, output-mappe `dist`.
-- Miljøvariabler: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (samme som i `.env`).
-- Domenet `mplan.kreutzer.no` er en CNAME hos ProISP som peker til Pages-prosjektet.
-- Uten `404.html` serverer Pages `index.html` for alle stier, så lenker som `/join/KODE` virker.
+**Publisering:** Cloudflare Worker `mplan` (statiske filer, Workers Builds) koblet til GitHub-repoet
+bygger og publiserer automatisk ved push til `main`. Oppsettet ligger i `wrangler.jsonc`.
+- Byggkommando `npx expo export -p web`, deploy-kommando `npx wrangler deploy`.
+- **Byggvariabler** (Settings → Build → Variables and secrets): `EXPO_PUBLIC_SUPABASE_URL`,
+  `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (samme som i `.env`). De bygges inn i koden ved bygging.
+- `not_found_handling: single-page-application` gjør at lenker som `/join/KODE` virker.
+- Domenet `mplan.kreutzer.no` er koblet til Workeren (Custom domain / CNAME hos ProISP).
 
 **Forskjeller fra native:**
 - Innlogging lagres i nettleserens localStorage (`src/lib/auth-storage.web.ts`).
