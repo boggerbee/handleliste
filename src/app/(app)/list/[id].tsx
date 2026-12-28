@@ -7,11 +7,12 @@ import { HeaderButton } from '@/components/header-button';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useCollection, useItems } from '@/hooks/data';
+import { forgetItem, useCollection, useItemHistory, useItems } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
+import { suggestItems } from '@/lib/suggestions';
 import { errorMessage, supabase } from '@/lib/supabase';
-import type { Item } from '@/lib/types';
+import type { Item, ItemHistory } from '@/lib/types';
 
 export default function ListScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -22,15 +23,21 @@ export default function ListScreen() {
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
   const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const { data: history, refetch: refetchHistory } = useItemHistory(id);
 
   const unchecked = (items ?? []).filter((i) => !i.checked);
   const checked = (items ?? []).filter((i) => i.checked);
+  const suggestions = suggestItems(
+    history ?? [],
+    name,
+    unchecked.map((i) => i.name),
+  );
 
   const update = (itemId: string, patch: Partial<Item>) =>
     setItems((prev) => prev?.map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
 
-  const add = async () => {
-    const trimmed = name.trim();
+  const addItem = async (itemName: string, itemQuantity: string | null) => {
+    const trimmed = itemName.trim();
     if (!trimmed) return;
     setName('');
     setQuantity('');
@@ -38,11 +45,29 @@ export default function ListScreen() {
     const { error } = await supabase.from('items').insert({
       list_id: id,
       name: trimmed,
-      quantity: quantity.trim() || null,
+      quantity: itemQuantity?.trim() || null,
     });
     if (error) Alert.alert('Kunne ikke legge til', errorMessage(error));
     refetch();
   };
+
+  const add = () => addItem(name, quantity);
+
+  /** Trykk på forslag: legg til med en gang. Mengde man har skrevet inn vinner over den lagrede. */
+  const pickSuggestion = (s: ItemHistory) => addItem(s.name, quantity.trim() || s.quantity);
+
+  const forget = (s: ItemHistory) =>
+    Alert.alert(`Glemme «${s.name}»?`, 'Varen blir ikke foreslått lenger (til du legger den til igjen).', [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: 'Glem',
+        style: 'destructive',
+        onPress: () =>
+          forgetItem(id, s.name)
+            .then(refetchHistory)
+            .catch((e) => Alert.alert('Kunne ikke glemme varen', errorMessage(e))),
+      },
+    ]);
 
   const toggle = async (item: Item) => {
     const patch = {
@@ -175,6 +200,33 @@ export default function ListScreen() {
                 />
                 <Button title="+" onPress={add} disabled={!name.trim()} accessibilityLabel="Legg til" />
               </View>
+              {suggestions.length > 0 ? (
+                <View style={styles.suggestions}>
+                  {suggestions.map((s) => (
+                    <Pressable
+                      key={s.name}
+                      onPress={() => pickSuggestion(s)}
+                      onLongPress={() => forget(s)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Legg til ${s.name}`}
+                      accessibilityHint="Hold inne for å glemme varen"
+                      style={({ pressed }) => [
+                        styles.chip,
+                        {
+                          backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+                          borderColor: theme.border,
+                        },
+                      ]}>
+                      <ThemedText type="small">
+                        {s.name}
+                        {s.quantity ? (
+                          <ThemedText type="small" themeColor="textSecondary">{` · ${s.quantity}`}</ThemedText>
+                        ) : null}
+                      </ThemedText>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
               <ErrorText>{error}</ErrorText>
             </>
           }
@@ -210,6 +262,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   qty: { width: 80 },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginBottom: Spacing.two },
+  chip: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   list: { padding: Spacing.three, gap: Spacing.two },
   item: {
     flexDirection: 'row',

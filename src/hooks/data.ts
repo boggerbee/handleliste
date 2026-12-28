@@ -1,7 +1,7 @@
 import { useRealtimeQuery } from '@/hooks/use-realtime-query';
 import { useUserId } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import type { Item, Meal, MealIngredient, MealPlan, Member, ShareTarget, ShoppingList } from '@/lib/types';
+import type { Item, ItemHistory, Meal, MealIngredient, MealPlan, Member, ShareTarget, ShoppingList } from '@/lib/types';
 
 /** Tabellnavn og tekster for de to typene som kan deles. */
 export const TARGETS = {
@@ -55,15 +55,34 @@ export function useCollection(type: ShareTarget, id: string) {
   });
 }
 
+/** Varehistorikk for forslag. Hentes på nytt når noen legger til varer i lista. */
+export function useItemHistory(listId: string) {
+  return useRealtimeQuery<ItemHistory[]>({
+    key: `item_history:${listId}`,
+    fetcher: async () => {
+      const { data, error } = await supabase
+        .from('item_history')
+        .select('*')
+        .eq('list_id', listId)
+        .order('use_count', { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return data;
+    },
+    sources: [{ table: 'items', filter: `list_id=eq.${listId}` }],
+  });
+}
+
+export async function forgetItem(listId: string, name: string) {
+  const { error } = await supabase.from('item_history').delete().eq('list_id', listId).eq('name', name);
+  if (error) throw error;
+}
+
 export function useItems(listId: string) {
   return useRealtimeQuery<Item[]>({
     key: `items:${listId}`,
     fetcher: async () => {
-      const { data, error } = await supabase
-        .from('items')
-        .select('*')
-        .eq('list_id', listId)
-        .order('position');
+      const { data, error } = await supabase.from('items').select('*').eq('list_id', listId).order('position');
       if (error) throw error;
       return data;
     },

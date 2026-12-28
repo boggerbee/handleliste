@@ -47,3 +47,11 @@ export type Member = {
 };
 
 export type ShareTarget = 'list' | 'meal_plan';
+
+export type ItemHistory = {
+  list_id: string;
+  name: string;
+  quantity: string | null;
+  use_count: number;
+  last_used: string;
+};
