@@ -35,15 +35,20 @@ export default function ListScreen() {
     setName('');
     setQuantity('');
     nameRef.current?.focus();
-    const { error } = await supabase
-      .from('items')
-      .insert({ list_id: id, name: trimmed, quantity: quantity.trim() || null });
+    const { error } = await supabase.from('items').insert({
+      list_id: id,
+      name: trimmed,
+      quantity: quantity.trim() || null,
+    });
     if (error) Alert.alert('Kunne ikke legge til', errorMessage(error));
     refetch();
   };
 
   const toggle = async (item: Item) => {
-    const patch = { checked: !item.checked, checked_by: item.checked ? null : userId };
+    const patch = {
+      checked: !item.checked,
+      checked_by: item.checked ? null : userId,
+    };
     update(item.id, patch); // optimistisk
     const { error } = await supabase.from('items').update(patch).eq('id', item.id);
     if (error) {
@@ -92,7 +97,9 @@ export default function ListScreen() {
       accessibilityState={{ checked: item.checked }}
       style={({ pressed }) => [
         styles.item,
-        { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
+        {
+          backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+        },
       ]}>
       <View
         style={[
@@ -123,33 +130,16 @@ export default function ListScreen() {
           headerRight: () => (
             <HeaderButton
               title="Del"
-              onPress={() => router.push({ pathname: '/share', params: { type: 'list', id } })}
+              onPress={() =>
+                router.push({
+                  pathname: '/share',
+                  params: { type: 'list', id },
+                })
+              }
             />
           ),
         }}
       />
-      <View style={[styles.addRow, { borderColor: theme.border }]}>
-        <TextField
-          ref={nameRef}
-          style={styles.flex}
-          placeholder="Legg til vare"
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={add}
-          submitBehavior="submit"
-          returnKeyType="done"
-        />
-        <TextField
-          style={styles.qty}
-          placeholder="Antall"
-          value={quantity}
-          onChangeText={setQuantity}
-          onSubmitEditing={add}
-          submitBehavior="submit"
-        />
-        <Button title="+" onPress={add} disabled={!name.trim()} accessibilityLabel="Legg til" />
-      </View>
-      <ErrorText>{error}</ErrorText>
       {loading && !items ? (
         <Loading />
       ) : (
@@ -158,7 +148,36 @@ export default function ListScreen() {
           keyExtractor={(i) => i.id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
+          contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
+          // Feltet ligger i lista: på iOS 26 er skjermhodet gjennomsiktig og ligger over innholdet,
+          // og bare rullbare visninger flyttes automatisk ned under det.
+          ListHeaderComponent={
+            <>
+              <View style={[styles.addRow, { borderColor: theme.border }]}>
+                <TextField
+                  ref={nameRef}
+                  style={styles.flex}
+                  placeholder="Legg til vare"
+                  value={name}
+                  onChangeText={setName}
+                  onSubmitEditing={add}
+                  submitBehavior="submit"
+                  returnKeyType="done"
+                />
+                <TextField
+                  style={styles.qty}
+                  placeholder="Antall"
+                  value={quantity}
+                  onChangeText={setQuantity}
+                  onSubmitEditing={add}
+                  submitBehavior="submit"
+                />
+                <Button title="+" onPress={add} disabled={!name.trim()} accessibilityLabel="Legg til" />
+              </View>
+              <ErrorText>{error}</ErrorText>
+            </>
+          }
           ListEmptyComponent={<Empty>Lista er tom. Legg til noe over.</Empty>}
           ListFooterComponent={
             checked.length > 0 ? (
@@ -166,17 +185,13 @@ export default function ListScreen() {
                 <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
                   Trykk for å huke av · hold inne for å slette
                 </ThemedText>
-                <Button
-                  title={`Fjern avhukede (${checked.length})`}
-                  variant="secondary"
-                  onPress={clearChecked}
-                />
+                <Button title={`Fjern avhukede (${checked.length})`} variant="secondary" onPress={clearChecked} />
               </View>
-            ) : (unchecked.length > 0 ? (
+            ) : unchecked.length > 0 ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
                 Trykk for å huke av · hold inne for å slette
               </ThemedText>
-            ) : undefined)
+            ) : undefined
           }
         />
       )}
@@ -190,7 +205,8 @@ const styles = StyleSheet.create({
   addRow: {
     flexDirection: 'row',
     gap: Spacing.two,
-    padding: Spacing.three,
+    paddingBottom: Spacing.three,
+    marginBottom: Spacing.one,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   qty: { width: 80 },

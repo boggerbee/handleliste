@@ -32,9 +32,7 @@ export default function MealPlanScreen() {
   const { data: plan, loading: planLoading } = useCollection('meal_plan', id);
   const { data: meals, error } = useWeekMeals(id, from, to);
   const byDate = new Map((meals ?? []).map((m) => [m.date, m]));
-  const mealIdsWithIngredients = (meals ?? [])
-    .filter((m) => (m.meal_ingredients[0]?.count ?? 0) > 0)
-    .map((m) => m.id);
+  const mealIdsWithIngredients = (meals ?? []).filter((m) => (m.meal_ingredients[0]?.count ?? 0) > 0).map((m) => m.id);
 
   // Måltider lagret før bildestøtten fantes: hent bilde i bakgrunnen og lagre det.
   // Sanntidsabonnementet henter uka på nytt når raden oppdateres.
@@ -72,23 +70,40 @@ export default function MealPlanScreen() {
           headerRight: () => (
             <HeaderButton
               title="Del"
-              onPress={() => router.push({ pathname: '/share', params: { type: 'meal_plan', id } })}
+              onPress={() =>
+                router.push({
+                  pathname: '/share',
+                  params: { type: 'meal_plan', id },
+                })
+              }
             />
           ),
         }}
       />
-      <View style={[styles.weekNav, { borderColor: theme.border }]}>
-        <Button title="‹" variant="secondary" onPress={() => setWeekStart(addDays(weekStart, -7))} accessibilityLabel="Forrige uke" />
-        <Pressable onPress={() => setWeekStart(startOfWeek(new Date()))} style={styles.weekTitle}>
-          <ThemedText type="smallBold">Uke {weekNumber(weekStart)}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {shortDate(days[0])} – {shortDate(days[6])}
-          </ThemedText>
-        </Pressable>
-        <Button title="›" variant="secondary" onPress={() => setWeekStart(addDays(weekStart, 7))} accessibilityLabel="Neste uke" />
-      </View>
+      {/* Ukevelgeren ligger inne i ScrollView: på iOS 26 er skjermhodet gjennomsiktig og ligger
+          over innholdet, og bare rullbare visninger flyttes automatisk ned under det. */}
+      <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
+        <View style={[styles.weekNav, { borderColor: theme.border }]}>
+          <Button
+            title="‹"
+            variant="secondary"
+            onPress={() => setWeekStart(addDays(weekStart, -7))}
+            accessibilityLabel="Forrige uke"
+          />
+          <Pressable onPress={() => setWeekStart(startOfWeek(new Date()))} style={styles.weekTitle}>
+            <ThemedText type="smallBold">Uke {weekNumber(weekStart)}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {shortDate(days[0])} – {shortDate(days[6])}
+            </ThemedText>
+          </Pressable>
+          <Button
+            title="›"
+            variant="secondary"
+            onPress={() => setWeekStart(addDays(weekStart, 7))}
+            accessibilityLabel="Neste uke"
+          />
+        </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
         <ErrorText>{error}</ErrorText>
         {days.map((day) => {
           const iso = toISODate(day);
@@ -98,10 +113,17 @@ export default function MealPlanScreen() {
           return (
             <Pressable
               key={iso}
-              onPress={() => router.push({ pathname: '/meal-plan/[id]/[date]', params: { id, date: iso } })}
+              onPress={() =>
+                router.push({
+                  pathname: '/meal-plan/[id]/[date]',
+                  params: { id, date: iso },
+                })
+              }
               style={({ pressed }) => [
                 styles.day,
-                { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
+                {
+                  backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+                },
                 isToday && { borderColor: theme.tint, borderWidth: 2 },
               ]}>
               <View style={styles.dayLabel}>
@@ -123,7 +145,10 @@ export default function MealPlanScreen() {
                 ) : null}
                 {meal && (meal.recipe_url || ingredientCount > 0) ? (
                   <ThemedText type="small" themeColor="textSecondary">
-                    {[meal.recipe_url ? 'Oppskrift' : null, ingredientCount > 0 ? `${ingredientCount} ingredienser` : null]
+                    {[
+                      meal.recipe_url ? 'Oppskrift' : null,
+                      ingredientCount > 0 ? `${ingredientCount} ingredienser` : null,
+                    ]
                       .filter(Boolean)
                       .join(' · ')}
                   </ThemedText>
@@ -150,11 +175,7 @@ export default function MealPlanScreen() {
         />
       </ScrollView>
 
-      <AddToListModal
-        visible={pickerOpen}
-        mealIds={mealIdsWithIngredients}
-        onClose={() => setPickerOpen(false)}
-      />
+      <AddToListModal visible={pickerOpen} mealIds={mealIdsWithIngredients} onClose={() => setPickerOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -166,7 +187,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    padding: Spacing.three,
+    paddingBottom: Spacing.two,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   weekTitle: { flex: 1, alignItems: 'center' },
