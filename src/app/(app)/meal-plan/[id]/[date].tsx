@@ -2,8 +2,9 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { Alert } from '@/lib/alert';
 import { HeaderButton } from '@/components/header-button';
 import { AddToListModal } from '@/components/list-picker';
 import { ThemedText } from '@/components/themed-text';
@@ -55,9 +56,7 @@ export default function MealEditScreen() {
           setDescription(result.meal.description ?? '');
           setUrl(result.meal.recipe_url ?? '');
           if (result.meal.image_url) setImage({ forUrl: result.meal.recipe_url, url: result.meal.image_url });
-          setIngredients(
-            result.ingredients.map((i) => ({ key: newKey(), name: i.name, quantity: i.quantity ?? '' }))
-          );
+          setIngredients(result.ingredients.map((i) => ({ key: newKey(), name: i.name, quantity: i.quantity ?? '' })));
         }
       })
       .catch((e) => Alert.alert('Kunne ikke hente måltidet', errorMessage(e)))
@@ -98,7 +97,7 @@ export default function MealEditScreen() {
             recipe_url: recipeUrl,
             image_url: imageUrl,
           },
-          { onConflict: 'meal_plan_id,date' }
+          { onConflict: 'meal_plan_id,date' },
         )
         .select('id')
         .single();
@@ -114,7 +113,7 @@ export default function MealEditScreen() {
             name: i.name,
             quantity: i.quantity || null,
             position,
-          }))
+          })),
         );
         if (ins.error) throw ins.error;
       }
@@ -124,7 +123,7 @@ export default function MealEditScreen() {
       const message = errorMessage(e);
       Alert.alert(
         'Kunne ikke lagre',
-        message.includes('recipe_url') ? 'Oppskriftslenken ser ikke ut som en gyldig nettadresse.' : message
+        message.includes('recipe_url') ? 'Oppskriftslenken ser ikke ut som en gyldig nettadresse.' : message,
       );
       return null;
     } finally {
@@ -211,13 +210,7 @@ export default function MealEditScreen() {
               />
             </Pressable>
           ) : null}
-          {normalizedUrl ? (
-            <Button
-              title="Åpne oppskrift"
-              variant="secondary"
-              onPress={openRecipe}
-            />
-          ) : null}
+          {normalizedUrl ? <Button title="Åpne oppskrift" variant="secondary" onPress={openRecipe} /> : null}
 
           <Label>Ingredienser</Label>
           {ingredients.map((ing) => (
@@ -253,7 +246,12 @@ export default function MealEditScreen() {
               onSubmitEditing={addIngredient}
               submitBehavior="submit"
             />
-            <Button title="+" onPress={addIngredient} disabled={!newName.trim()} accessibilityLabel="Legg til ingrediens" />
+            <Button
+              title="+"
+              onPress={addIngredient}
+              disabled={!newName.trim()}
+              accessibilityLabel="Legg til ingrediens"
+            />
           </View>
 
           <View style={styles.actions}>
@@ -269,9 +267,7 @@ export default function MealEditScreen() {
         </ScrollView>
       )}
 
-      {mealId ? (
-        <AddToListModal visible={pickerOpen} mealIds={[mealId]} onClose={() => setPickerOpen(false)} />
-      ) : null}
+      {mealId ? <AddToListModal visible={pickerOpen} mealIds={[mealId]} onClose={() => setPickerOpen(false)} /> : null}
     </KeyboardAvoidingView>
   );
 }

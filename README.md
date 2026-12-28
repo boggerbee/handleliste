@@ -36,6 +36,29 @@ npx expo start
 ```
 Skann QR-koden med **Expo Go** (Android) eller Kamera-appen (iPhone).
 
+## Webversjon (PWA) – mplan.kreutzer.no
+Samme kode bygges som webapp som kan legges på hjemskjermen på både iPhone og Android
+(Safari: Del → «Legg til på Hjem-skjerm»; Chrome: meny → «Installer app»).
+
+```bash
+npx expo start --web     # utvikling i nettleseren
+npm run build:web        # bygger til dist/
+```
+
+**Publisering:** Cloudflare Pages koblet til GitHub-repoet bygger og publiserer automatisk ved push til `main`.
+- Byggkommando `npx expo export -p web`, output-mappe `dist`.
+- Miljøvariabler: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (samme som i `.env`).
+- Domenet `mplan.kreutzer.no` er en CNAME hos ProISP som peker til Pages-prosjektet.
+- Uten `404.html` serverer Pages `index.html` for alle stier, så lenker som `/join/KODE` virker.
+
+**Forskjeller fra native:**
+- Innlogging lagres i nettleserens localStorage (`src/lib/auth-storage.web.ts`).
+- Dialoger bruker nettleserens confirm/alert (`src/lib/alert.web.ts`).
+- Oppskriftsbilder hentes via Edge Function `recipe-image` (CORS),
+  publiseres med `npx supabase functions deploy recipe-image --use-api`.
+- Egen fanemeny: `src/app/(app)/(tabs)/_layout.web.tsx`.
+- Invitasjonslenker peker til webversjonen (`src/lib/invite-link.ts`).
+
 ## Deling
 Åpne en liste/plan → **Del** → **Lag invitasjon** → **Send invitasjon**. Mottakeren trykker på
 lenken eller skriver inn koden under «Har du fått en invitasjonskode?». Koder gjelder i 7 dager.

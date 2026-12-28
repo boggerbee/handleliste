@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Alert } from '@/lib/alert';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Label, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -48,12 +49,7 @@ export default function ProfileTab() {
         <TextField value={name} onChangeText={setName} placeholder="Navnet ditt" maxLength={50} />
         <Button title="Lagre navn" onPress={save} loading={busy} disabled={!name.trim() || name.trim() === saved} />
 
-        <Button
-          title="Logg ut"
-          variant="secondary"
-          style={styles.logout}
-          onPress={() => supabase.auth.signOut()}
-        />
+        <Button title="Logg ut" variant="secondary" style={styles.logout} onPress={() => supabase.auth.signOut()} />
       </ScrollView>
     </SafeAreaView>
   );

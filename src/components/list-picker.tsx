@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Alert, FlatList, Modal, StyleSheet, View } from 'react-native';
+import { FlatList, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Alert } from '@/lib/alert';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, Loading, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -32,7 +33,7 @@ export function AddToListModal({
         'Lagt i handlelista',
         added === 0
           ? `Alle ingrediensene står allerede på «${listName}».`
-          : `${added} ${added === 1 ? 'vare' : 'varer'} lagt til i «${listName}».`
+          : `${added} ${added === 1 ? 'vare' : 'varer'} lagt til i «${listName}».`,
       );
     } catch (e) {
       Alert.alert('Kunne ikke legge til', errorMessage(e));

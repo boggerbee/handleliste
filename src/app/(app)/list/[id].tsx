@@ -1,8 +1,9 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Alert } from '@/lib/alert';
 import { HeaderButton } from '@/components/header-button';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Loading, TextField } from '@/components/ui';

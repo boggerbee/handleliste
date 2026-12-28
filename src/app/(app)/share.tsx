@@ -1,14 +1,15 @@
-import * as Linking from 'expo-linking';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
+import { Alert } from '@/lib/alert';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { TARGETS, useCollection, useMembers } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
+import { inviteLink } from '@/lib/invite-link';
 import { errorMessage, supabase } from '@/lib/supabase';
 import type { Member, ShareTarget } from '@/lib/types';
 
@@ -46,14 +47,24 @@ export default function ShareScreen() {
     else setCode(data as string);
   };
 
-  const shareInvite = (inviteCode: string) => {
-    const link = Linking.createURL(`join/${inviteCode}`);
-    Share.share({
-      message:
-        `Bli med i ${t.noun} «${target.name}» i Handleliste-appen!\n\n` +
-        `Åpne lenken: ${link}\n` +
-        `…eller skriv inn koden ${inviteCode} i appen. Koden gjelder i 7 dager.`,
-    });
+  const shareInvite = async (inviteCode: string) => {
+    const link = inviteLink(inviteCode);
+    const message =
+      `Bli med i ${t.noun} «${target.name}» i Handleliste-appen!\n\n` +
+      `Åpne lenken: ${link}\n` +
+      `…eller skriv inn koden ${inviteCode} i appen. Koden gjelder i 7 dager.`;
+    try {
+      await Share.share({ message });
+    } catch (e) {
+      // Web uten delingsark (f.eks. PC-nettleser): kopier i stedet.
+      if (Platform.OS !== 'web' || (e instanceof Error && e.name === 'AbortError')) return;
+      try {
+        await navigator.clipboard.writeText(message);
+        Alert.alert('Invitasjonen er kopiert', 'Lim den inn i en melding eller e-post.');
+      } catch {
+        Alert.alert('Kunne ikke dele', `Send lenken manuelt: ${link}`);
+      }
+    }
   };
 
   const removeMember = (member: Member) => {
@@ -65,11 +76,7 @@ export default function ShareScreen() {
         text: self ? 'Forlat' : 'Fjern',
         style: 'destructive',
         onPress: async () => {
-          const { error } = await supabase
-            .from(t.membersTable)
-            .delete()
-            .eq(t.fk, id)
-            .eq('user_id', member.user_id);
+          const { error } = await supabase.from(t.membersTable).delete().eq(t.fk, id).eq('user_id', member.user_id);
           if (error) Alert.alert('Noe gikk galt', errorMessage(error));
           else if (self) router.dismissTo('/');
         },

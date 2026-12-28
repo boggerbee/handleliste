@@ -1,0 +1,18 @@
+# Cloudflare Pages: HTTP-headere for webversjonen.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Filnavn med hash endres ved hver utgivelse og kan caches «for alltid».
+/_expo/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Selve appen skal alltid sjekkes på nytt, slik at oppdateringer når fram med en gang.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/manifest.json
+  Cache-Control: no-cache
