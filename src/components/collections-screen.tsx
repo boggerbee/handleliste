@@ -4,6 +4,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Alert } from '@/lib/alert';
+import { MemberAvatars } from '@/components/member-avatars';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Label, Loading, Row, TextField } from '@/components/ui';
 import { BottomTabInset, Spacing } from '@/constants/theme';
@@ -99,7 +100,12 @@ export function CollectionsScreen({ type }: { type: ShareTarget }) {
             title={item.name}
             subtitle={item.owner_id === userId ? null : 'Delt med deg'}
             onPress={() => open(item.id)}
-            right={<ThemedText themeColor="textSecondary">›</ThemedText>}
+            right={
+              <View style={styles.inline}>
+                <MemberAvatars members={item.members} excludeUserId={userId} />
+                <ThemedText themeColor="textSecondary">›</ThemedText>
+              </View>
+            }
           />
         )}
         ListFooterComponent={

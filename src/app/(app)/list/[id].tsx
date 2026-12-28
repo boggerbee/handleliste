@@ -5,10 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Alert } from '@/lib/alert';
 import { HeaderButton } from '@/components/header-button';
+import { MemberAvatars } from '@/components/member-avatars';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { forgetItem, useCollection, useItemHistory, useItems } from '@/hooks/data';
+import { forgetItem, useCollection, useItemHistory, useItems, useMembers } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
 import { suggestItems } from '@/lib/suggestions';
@@ -25,6 +26,8 @@ export default function ListScreen() {
   const [quantity, setQuantity] = useState('');
   const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { data: history, refetch: refetchHistory } = useItemHistory(id);
+  const { data: members } = useMembers('list', id);
+  const openShare = () => router.push({ pathname: '/share', params: { type: 'list', id } });
 
   const unchecked = (items ?? []).filter((i) => !i.checked);
   const checked = (items ?? []).filter((i) => i.checked);
@@ -156,12 +159,9 @@ export default function ListScreen() {
           headerRight: () => (
             <HeaderButton
               title="Del"
-              onPress={() =>
-                router.push({
-                  pathname: '/share',
-                  params: { type: 'list', id },
-                })
-              }
+              onPress={openShare}
+              accessibilityLabel="Del og medlemmer"
+              leading={<MemberAvatars members={members} excludeUserId={userId} size={26} max={3} />}
             />
           ),
         }}

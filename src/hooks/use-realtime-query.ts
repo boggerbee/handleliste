@@ -91,7 +91,8 @@ export function useRealtimeQuery<T>({ key, fetcher, sources, idsOf, enabled = tr
         const deletedId = (payload.old as { id?: string }).id;
         const current = dataRef.current;
         const ids = current !== undefined && idsOfRef.current ? new Set(idsOfRef.current(current)) : null;
-        if (!ids || (deletedId && ids.has(deletedId))) scheduleRefetch();
+        // Rader uten id (f.eks. medlemstabellene med sammensatt nøkkel) gir alltid ny henting.
+        if (!ids || !deletedId || ids.has(deletedId)) scheduleRefetch();
       });
     }
     channel.subscribe();

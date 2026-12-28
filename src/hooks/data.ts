@@ -23,20 +23,26 @@ export const TARGETS = {
 
 const ids = <T extends { id: string }>(rows: T[]) => rows.map((r) => r.id);
 
-/** Handlelister eller måltidsplaner brukeren er medlem av. */
-export function useCollections(type: 'list'): ReturnType<typeof useRealtimeQuery<ShoppingList[]>>;
-export function useCollections(type: 'meal_plan'): ReturnType<typeof useRealtimeQuery<MealPlan[]>>;
+export type WithMembers<T> = T & { members: Member[] };
+
+/** Handlelister eller måltidsplaner brukeren er medlem av, med medlemmene. */
+export function useCollections(type: 'list'): ReturnType<typeof useRealtimeQuery<WithMembers<ShoppingList>[]>>;
+export function useCollections(type: 'meal_plan'): ReturnType<typeof useRealtimeQuery<WithMembers<MealPlan>[]>>;
 export function useCollections(type: ShareTarget) {
   const userId = useUserId();
   const t = TARGETS[type];
-  return useRealtimeQuery<(ShoppingList | MealPlan)[]>({
+  return useRealtimeQuery<WithMembers<ShoppingList | MealPlan>[]>({
     key: `${t.table}:${userId}`,
     fetcher: async () => {
-      const { data, error } = await supabase.from(t.table).select('*').order('created_at');
+      const { data, error } = await supabase
+        .from(t.table)
+        .select(`*, members:${t.membersTable}(user_id, role, profiles(display_name))`)
+        .order('created_at');
       if (error) throw error;
-      return data;
+      return data as unknown as WithMembers<ShoppingList | MealPlan>[];
     },
-    sources: [{ table: t.table }, { table: t.membersTable, filter: `user_id=eq.${userId}` }],
+    // Ufiltrert: RLS gjør at vi bare får hendelser for medlemmer av våre egne lister/planer.
+    sources: [{ table: t.table }, { table: t.membersTable }],
     idsOf: ids,
   });
 }
