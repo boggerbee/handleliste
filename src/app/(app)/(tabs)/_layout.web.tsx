@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WebTabButton } from '@/components/web-tab-button';
+import { useNotifications } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 
 // NativeTabs har bare en enkel web-variant; her lages en bunnmeny som ligner iPhone/Android.
@@ -11,6 +12,9 @@ import { useTheme } from '@/hooks/use-theme';
 export default function WebTabsLayout() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { data: notifications } = useNotifications();
+  const listCount = (notifications ?? []).filter((n) => n.list_id).length;
+  const planCount = (notifications ?? []).filter((n) => n.meal_plan_id).length;
   return (
     <Tabs style={{ backgroundColor: theme.background }}>
       <TabSlot />
@@ -20,10 +24,10 @@ export default function WebTabsLayout() {
           { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: insets.bottom },
         ]}>
         <TabTrigger name="index" href="/" asChild>
-          <WebTabButton icon={{ ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' }} label="Handlelister" />
+          <WebTabButton icon={{ ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' }} label="Handlelister" badge={listCount} />
         </TabTrigger>
         <TabTrigger name="meals" href="/meals" asChild>
-          <WebTabButton icon={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }} label="Måltider" />
+          <WebTabButton icon={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }} label="Måltider" badge={planCount} />
         </TabTrigger>
         <TabTrigger name="profile" href="/profile" asChild>
           <WebTabButton icon={{ ios: 'person', android: 'person', web: 'person' }} label="Profil" />

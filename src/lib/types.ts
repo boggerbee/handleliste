@@ -55,3 +55,18 @@ export type ItemHistory = {
   use_count: number;
   last_used: string;
 };
+
+export type Profile = {
+  id: string;
+  display_name: string | null;
+};
+
+export type AppNotification = {
+  id: string;
+  created_at: string;
+  list_id: string | null;
+  meal_plan_id: string | null;
+  actor: { display_name: string | null } | null;
+  list: { name: string } | null;
+  meal_plan: { name: string } | null;
+};

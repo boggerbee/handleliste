@@ -1,7 +1,20 @@
+import { useEffect } from 'react';
+
 import { useRealtimeQuery } from '@/hooks/use-realtime-query';
 import { useUserId } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import type { Item, ItemHistory, Meal, MealIngredient, MealPlan, Member, ShareTarget, ShoppingList } from '@/lib/types';
+import type {
+  AppNotification,
+  Item,
+  ItemHistory,
+  Meal,
+  MealIngredient,
+  MealPlan,
+  Member,
+  Profile,
+  ShareTarget,
+  ShoppingList,
+} from '@/lib/types';
 
 /** Tabellnavn og tekster for de to typene som kan deles. */
 export const TARGETS = {
@@ -113,6 +126,68 @@ export function useMembers(type: ShareTarget, id: string) {
     // Medlemstabellene har sammensatt nøkkel (ingen id), så slettinger gir alltid ny henting.
     sources: [{ table: t.membersTable, filter: `${t.fk}=eq.${id}` }],
   });
+}
+
+/** Personer man allerede deler en liste eller plan med (RLS på profiles avgrenser til disse). */
+export function useKnownPeople() {
+  const userId = useUserId();
+  return useRealtimeQuery<Profile[]>({
+    key: `known_people:${userId}`,
+    fetcher: async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, display_name')
+        .neq('id', userId)
+        .order('display_name');
+      if (error) throw error;
+      return data;
+    },
+    sources: [{ table: 'list_members' }, { table: 'meal_plan_members' }],
+  });
+}
+
+/** Legger en kjent person direkte til; de får et varsel i appen. */
+export async function addMember(type: ShareTarget, id: string, userId: string) {
+  const { error } = await supabase.rpc('add_member', { p_user_id: userId, [TARGETS[type].rpcArg]: id });
+  if (error) throw error;
+}
+
+/** Uleste varsler for innlogget bruker. */
+export function useNotifications() {
+  const userId = useUserId();
+  return useRealtimeQuery<AppNotification[]>({
+    key: `notifications:${userId}`,
+    fetcher: async () => {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select(
+          'id, created_at, list_id, meal_plan_id, actor:profiles!notifications_actor_id_fkey(display_name), list:lists(name), meal_plan:meal_plans(name)',
+        )
+        .is('read_at', null)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data as unknown as AppNotification[];
+    },
+    sources: [{ table: 'notifications', filter: `user_id=eq.${userId}` }],
+    idsOf: ids,
+  });
+}
+
+export async function markNotificationsRead(ids: string[]) {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids);
+  if (error) throw error;
+}
+
+/** Markerer varsler om en bestemt liste/plan som lest når man åpner den. */
+export function useMarkSeen(type: ShareTarget, id: string) {
+  useEffect(() => {
+    void supabase
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq(TARGETS[type].fk, id)
+      .is('read_at', null);
+  }, [type, id]);
 }
 
 export type MealWithCount = Meal & { meal_ingredients: { count: number }[] };

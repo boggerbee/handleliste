@@ -5,10 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Alert } from '@/lib/alert';
 import { MemberAvatars } from '@/components/member-avatars';
+import { NotificationBanner } from '@/components/notification-banner';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Label, Loading, Row, TextField } from '@/components/ui';
 import { BottomTabInset, Spacing } from '@/constants/theme';
-import { TARGETS, useCollections } from '@/hooks/data';
+import { TARGETS, useCollections, useNotifications } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -37,6 +38,8 @@ export function CollectionsScreen({ type }: { type: ShareTarget }) {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [creating, setCreating] = useState(false);
+  const { data: notifications, refetch: refetchNotifications } = useNotifications();
+  const mine = (notifications ?? []).filter((n) => (type === 'list' ? n.list_id : n.meal_plan_id));
 
   const open = (id: string) => {
     if (type === 'list') router.push({ pathname: '/list/[id]', params: { id } });
@@ -79,6 +82,7 @@ export function CollectionsScreen({ type }: { type: ShareTarget }) {
         ListHeaderComponent={
           <View style={styles.header}>
             <ThemedText type="subtitle">{text.title}</ThemedText>
+            <NotificationBanner notifications={mine} onChange={refetchNotifications} />
             <View style={styles.inline}>
               <TextField
                 style={styles.flex}

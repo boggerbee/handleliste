@@ -22,6 +22,18 @@ function colorFor(userId: string): string {
   return COLORS[Math.abs(hash) % COLORS.length];
 }
 
+/** Én sirkel med initialene til en person. */
+export function Avatar({ userId, name, size = 28 }: { userId: string; name: string | null | undefined; size?: number }) {
+  return (
+    <View
+      style={[styles.circle, styles.single, { width: size, height: size, borderRadius: size / 2, backgroundColor: colorFor(userId) }]}>
+      <Text style={[styles.text, { fontSize: size * 0.4 }]} numberOfLines={1} allowFontScaling={false}>
+        {initials(name)}
+      </Text>
+    </View>
+  );
+}
+
 type Props = {
   members: Member[] | null | undefined;
   /** Brukeren selv vises ikke – vi viser hvem lista er delt med. */
@@ -72,5 +84,6 @@ export function MemberAvatars({ members, excludeUserId, size = 28, max = 4 }: Pr
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   circle: { alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  single: { borderWidth: 0 },
   text: { color: '#ffffff', fontWeight: '600' },
 });

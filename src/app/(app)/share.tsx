@@ -3,15 +3,16 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { Alert } from '@/lib/alert';
+import { Avatar } from '@/components/member-avatars';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { TARGETS, useCollection, useMembers } from '@/hooks/data';
+import { addMember, TARGETS, useCollection, useKnownPeople, useMembers } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
 import { inviteLink } from '@/lib/invite-link';
 import { errorMessage, supabase } from '@/lib/supabase';
-import type { Member, ShareTarget } from '@/lib/types';
+import type { Member, Profile, ShareTarget } from '@/lib/types';
 
 export default function ShareScreen() {
   const params = useLocalSearchParams<{ type: string; id: string }>();
@@ -22,7 +23,9 @@ export default function ShareScreen() {
   const userId = useUserId();
 
   const { data: target, loading } = useCollection(type, id);
-  const { data: members } = useMembers(type, id);
+  const { data: members, refetch: refetchMembers } = useMembers(type, id);
+  const { data: knownPeople } = useKnownPeople();
+  const [adding, setAdding] = useState<string | null>(null);
   const [nameDraft, setName] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,30 @@ export default function ShareScreen() {
     setBusy(false);
     if (error) Alert.alert('Kunne ikke lage invitasjon', errorMessage(error));
     else setCode(data as string);
+  };
+
+  const memberIds = new Set((members ?? []).map((m) => m.user_id));
+  const suggestions = members ? (knownPeople ?? []).filter((p) => !memberIds.has(p.id)) : [];
+
+  const addPerson = (person: Profile) => {
+    const who = person.display_name || 'personen';
+    Alert.alert(`Legge til ${who}?`, `${who} får tilgang til ${t.noun} med en gang og et varsel i appen.`, [
+      { text: 'Avbryt', style: 'cancel' },
+      {
+        text: 'Legg til',
+        onPress: async () => {
+          setAdding(person.id);
+          try {
+            await addMember(type, id, person.id);
+            await refetchMembers();
+          } catch (e) {
+            Alert.alert('Kunne ikke legge til', errorMessage(e));
+          } finally {
+            setAdding(null);
+          }
+        },
+      },
+    ]);
   };
 
   const shareInvite = async (inviteCode: string) => {
@@ -117,6 +144,30 @@ export default function ShareScreen() {
       </View>
 
       <Label>Inviter</Label>
+      {suggestions.length > 0 ? (
+        <View style={styles.suggestions}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Personer du deler med fra før – legges til direkte:
+          </ThemedText>
+          {suggestions.map((p) => (
+            <View key={p.id} style={[styles.member, { backgroundColor: theme.backgroundElement }]}>
+              <Avatar userId={p.id} name={p.display_name} />
+              <ThemedText style={styles.flex} numberOfLines={1}>
+                {p.display_name || 'Uten navn'}
+              </ThemedText>
+              <Button
+                title="Legg til"
+                onPress={() => addPerson(p)}
+                loading={adding === p.id}
+                disabled={adding !== null}
+              />
+            </View>
+          ))}
+          <ThemedText type="small" themeColor="textSecondary">
+            Andre kan du invitere med en kode:
+          </ThemedText>
+        </View>
+      ) : null}
       {code ? (
         <View style={[styles.codeBox, { backgroundColor: theme.backgroundElement }]}>
           <ThemedText type="small" themeColor="textSecondary">
@@ -134,6 +185,7 @@ export default function ShareScreen() {
       <Label>Medlemmer</Label>
       {(members ?? []).map((m) => (
         <View key={m.user_id} style={[styles.member, { backgroundColor: theme.backgroundElement }]}>
+          <Avatar userId={m.user_id} name={m.profiles?.display_name} />
           <ThemedText style={styles.flex}>
             {m.profiles?.display_name || 'Uten navn'}
             {m.user_id === userId ? ' (deg)' : ''}
@@ -172,9 +224,12 @@ const styles = StyleSheet.create({
   member: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: Spacing.three,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three,
+    paddingVertical: Spacing.two,
+    minHeight: 56,
     borderRadius: 12,
   },
   danger: { marginTop: Spacing.five },
+  suggestions: { gap: Spacing.two },
 });

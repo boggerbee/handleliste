@@ -10,7 +10,7 @@ import { AddToListModal } from '@/components/list-picker';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useCollection, useMembers, useWeekMeals } from '@/hooks/data';
+import { useCollection, useMembers, useWeekMeals, useMarkSeen } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
 import { fetchRecipeImage } from '@/lib/recipe-image';
@@ -35,6 +35,7 @@ export default function MealPlanScreen() {
   const { data: meals, error } = useWeekMeals(id, from, to);
   const userId = useUserId();
   const { data: members } = useMembers('meal_plan', id);
+  useMarkSeen('meal_plan', id);
   const openShare = () => router.push({ pathname: '/share', params: { type: 'meal_plan', id } });
   const byDate = new Map((meals ?? []).map((m) => [m.date, m]));
   const mealIdsWithIngredients = (meals ?? []).filter((m) => (m.meal_ingredients[0]?.count ?? 0) > 0).map((m) => m.id);
