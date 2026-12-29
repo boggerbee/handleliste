@@ -6,7 +6,7 @@
 // - Kun http/https på standardporter, og vertsnavnet må ikke peke til private/interne adresser.
 // - Omdirigeringer følges manuelt (maks 3) og sjekkes på nytt.
 // - Tidsgrense og maks 1 MB lest. Returnerer bare bildeadressen, aldri sideinnholdet.
-import { extractRecipeImage } from '../_shared/recipe-image-parse.ts';
+import { extractRecipe, type RecipeInfo } from '../_shared/recipe-image-parse.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -87,7 +87,7 @@ async function readLimited(res: Response): Promise<string> {
   return new TextDecoder().decode(all);
 }
 
-async function findImage(pageUrl: string): Promise<string | null> {
+async function findRecipe(pageUrl: string): Promise<RecipeInfo | null> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let current = await assertPublicUrl(pageUrl);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
@@ -107,7 +107,7 @@ async function findImage(pageUrl: string): Promise<string | null> {
       await res.body?.cancel();
       return null;
     }
-    return extractRecipeImage(await readLimited(res), current.toString());
+    return extractRecipe(await readLimited(res), current.toString());
   }
   return null;
 }
@@ -123,8 +123,10 @@ Deno.serve(async (req) => {
   }
   if (typeof url !== 'string' || url.length > 2000) return json({ error: 'url' }, 400);
   try {
-    return json({ image: await findImage(url) });
+    // Svaret har fortsatt «image» øverst, så eldre versjoner av appen virker som før.
+    const recipe = await findRecipe(url);
+    return json({ image: recipe?.image ?? null, ingredients: recipe?.ingredients ?? [] });
   } catch {
-    return json({ image: null });
+    return json({ image: null, ingredients: [] });
   }
 });

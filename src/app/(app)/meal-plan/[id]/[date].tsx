@@ -12,13 +12,27 @@ import { Button, Empty, Label, Loading, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { fetchMeal } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
-import { fetchRecipeImage } from '@/lib/recipe-image';
+import { fetchRecipe } from '@/lib/recipe-image';
 import { isISODate, parseISODate, shortDate, weekdayName } from '@/lib/dates';
 import { parseItem } from '@/lib/parse-item';
 import { addQuantities } from '@/lib/quantity';
 import { errorMessage, supabase } from '@/lib/supabase';
 
 type DraftIngredient = { key: string; name: string; quantity: string };
+
+const keyOf = (name: string) => name.trim().toLocaleLowerCase('nb');
+
+/** Legger til ingredienser; finnes en fra før, legges mengden til på den. */
+function mergeIngredients(prev: DraftIngredient[], added: { name: string; quantity: string | null }[]) {
+  const next = [...prev];
+  for (const { name, quantity } of added) {
+    const index = next.findIndex((i) => keyOf(i.name) === keyOf(name));
+    const merged = index >= 0 ? addQuantities(next[index].quantity || null, quantity) : null;
+    if (index >= 0 && merged && merged.length <= 50) next[index] = { ...next[index], quantity: merged };
+    else next.push({ key: newKey(), name, quantity: quantity ?? '' });
+  }
+  return next;
+}
 
 let keyCounter = 0;
 const newKey = () => `ing-${++keyCounter}`;
@@ -41,12 +55,26 @@ export default function MealEditScreen() {
   // Forhåndsvisningsbilde og hvilken oppskriftslenke det ble hentet for.
   const [image, setImage] = useState<{ forUrl: string | null; url: string | null }>({ forUrl: null, url: null });
   const [ingredients, setIngredients] = useState<DraftIngredient[]>([]);
+  // Ingredienser lest fra oppskriftssiden (null = henter), og hvilken lenke de gjelder.
+  const [recipeIngredients, setRecipeIngredients] = useState<{ forUrl: string; items: string[] | null } | null>(null);
   const [newName, setNewName] = useState('');
   const newNameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [saving, setSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const validDate = isISODate(date);
+
+  /** Leser oppskriftssiden: bilde (beholder et allerede lagret bilde) og ingrediensforslag. */
+  const loadRecipe = async (recipeUrl: string): Promise<string | null> => {
+    setRecipeIngredients({ forUrl: recipeUrl, items: null });
+    const found = await fetchRecipe(recipeUrl);
+    setRecipeIngredients((prev) =>
+      prev?.forUrl === recipeUrl ? { forUrl: recipeUrl, items: found?.ingredients ?? [] } : prev,
+    );
+    const foundImage = found?.image ?? null;
+    setImage((prev) => (prev.forUrl === recipeUrl && prev.url ? prev : { forUrl: recipeUrl, url: foundImage }));
+    return foundImage;
+  };
 
   useEffect(() => {
     if (!validDate) return;
@@ -59,6 +87,8 @@ export default function MealEditScreen() {
           setUrl(result.meal.recipe_url ?? '');
           if (result.meal.image_url) setImage({ forUrl: result.meal.recipe_url, url: result.meal.image_url });
           setIngredients(result.ingredients.map((i) => ({ key: newKey(), name: i.name, quantity: i.quantity ?? '' })));
+          // Hent forslag til ingredienser fra oppskriften i bakgrunnen.
+          if (result.meal.recipe_url) void loadRecipe(result.meal.recipe_url);
         }
       })
       .catch((e) => Alert.alert('Kunne ikke hente måltidet', errorMessage(e)))
@@ -67,10 +97,7 @@ export default function MealEditScreen() {
 
   // «Løk 2 stk» → navn «Løk», mengde «2 stk».
   const parsed = parseItem(newName);
-  const findIngredient = (name: string) => {
-    const key = name.trim().toLocaleLowerCase('nb');
-    return ingredients.find((i) => i.name.trim().toLocaleLowerCase('nb') === key);
-  };
+  const findIngredient = (name: string) => ingredients.find((i) => keyOf(i.name) === keyOf(name));
   const match = parsed.name ? findIngredient(parsed.name) : undefined;
 
   const addIngredient = () => {
@@ -78,23 +105,14 @@ export default function MealEditScreen() {
     if (!name) return;
     setNewName('');
     newNameRef.current?.focus();
-    const existing = findIngredient(name);
-    const merged = existing ? addQuantities(existing.quantity || null, quantity) : null;
-    if (existing && merged && merged.length <= 50) {
-      // Finnes ingrediensen fra før, legges mengden til på den.
-      setIngredients((prev) => prev.map((i) => (i.key === existing.key ? { ...i, quantity: merged } : i)));
-    } else {
-      setIngredients((prev) => [...prev, { key: newKey(), name, quantity: quantity ?? '' }]);
-    }
+    setIngredients((prev) => mergeIngredients(prev, [{ name, quantity }]));
   };
 
   /** Henter bilde for lenken hvis vi ikke allerede har gjort det. */
   const imageFor = async (recipeUrl: string | null): Promise<string | null> => {
     if (!recipeUrl) return null;
     if (image.forUrl === recipeUrl) return image.url;
-    const found = await fetchRecipeImage(recipeUrl);
-    setImage({ forUrl: recipeUrl, url: found });
-    return found;
+    return loadRecipe(recipeUrl);
   };
 
   /** Lagrer måltid og ingredienser. Returnerer måltidets id, eller null ved feil. */
@@ -174,6 +192,13 @@ export default function MealEditScreen() {
 
   const day = parseISODate(date);
   const normalizedUrl = normalizeUrl(url);
+  const recipeState = recipeIngredients && recipeIngredients.forUrl === normalizedUrl ? recipeIngredients : null;
+  // Forslag fra oppskriften som ikke allerede står i ingredienslista.
+  const recipeSuggestions = (recipeState?.items ?? [])
+    .map((text) => ({ text, ...parseItem(text) }))
+    .filter((s) => s.name && !findIngredient(s.name));
+  const addSuggestions = (list: { name: string; quantity: string | null }[]) =>
+    setIngredients((prev) => mergeIngredients(prev, list));
   const openRecipe = () => {
     if (!normalizedUrl) return;
     WebBrowser.openBrowserAsync(normalizedUrl).catch((e) => Alert.alert('Kunne ikke åpne lenken', errorMessage(e)));
@@ -276,6 +301,49 @@ export default function MealEditScreen() {
             </ThemedText>
           ) : null}
 
+          {recipeState && recipeState.items === null ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Henter ingredienser fra oppskriften …
+            </ThemedText>
+          ) : null}
+          {recipeSuggestions.length > 0 ? (
+            <View style={[styles.recipeBox, { borderColor: theme.border }]}>
+              <View style={styles.recipeHeader}>
+                <ThemedText type="smallBold" style={styles.flex}>
+                  Fra oppskriften
+                </ThemedText>
+                <Button
+                  title={`Legg til alle (${recipeSuggestions.length})`}
+                  variant="secondary"
+                  onPress={() => addSuggestions(recipeSuggestions)}
+                />
+              </View>
+              <View style={styles.chips}>
+                {recipeSuggestions.map((s) => (
+                  <Pressable
+                    key={s.text}
+                    onPress={() => addSuggestions([s])}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Legg til ${s.text}`}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      {
+                        backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+                        borderColor: theme.border,
+                      },
+                    ]}>
+                    <ThemedText type="small">
+                      + {s.name}
+                      {s.quantity ? (
+                        <ThemedText type="small" themeColor="textSecondary">{` · ${s.quantity}`}</ThemedText>
+                      ) : null}
+                    </ThemedText>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.actions}>
             <Button title="Lagre" onPress={saveAndClose} loading={saving} />
             <Button
@@ -311,4 +379,13 @@ const styles = StyleSheet.create({
   addButton: { flexShrink: 0, minWidth: 44 },
   preview: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12 },
   actions: { gap: Spacing.two, marginTop: Spacing.four },
+  recipeBox: { gap: Spacing.two, padding: Spacing.three, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  recipeHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
 });

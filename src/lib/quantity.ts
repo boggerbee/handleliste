@@ -9,6 +9,8 @@ const SYNONYMS: Record<string, string> = {
   liter: 'l', kilo: 'kg', gr: 'g', gram: 'g',
   st: '', stk: '', pakke: 'pk', pakker: 'pk', bokser: 'boks', flasker: 'flaske', fl: 'flaske',
   poser: 'pose', bunter: 'bunt', skiver: 'skive', ruller: 'rull', kartonger: 'kartong', tuber: 'tube',
+  stykk: '', stykker: '', plater: 'plate', kurver: 'kurv', klyper: 'klype', båter: 'båt', never: 'neve',
+  kopper: 'kopp', porsjoner: 'porsjon',
 };
 
 // Enheter som kan regnes om innenfor samme dimensjon (faktor til grunnenhet).
@@ -26,12 +28,12 @@ type Parsed = { value: number; unit: string; key: string; separator: string };
 
 function parse(quantity: string | null): Parsed | null {
   if (quantity == null || !quantity.trim()) return { value: 1, unit: '', key: '', separator: '' };
-  const m = /^\s*(\d+(?:[.,]\d+)?)(?:\/(\d+))?(\s*)([\p{L}]+\.?)?\s*$/u.exec(quantity);
+  const m = /^\s*(\d+(?:[.,]\d+)?)(?:\/(\d+))?(\s*)([\p{L}]+(?:\.|\(e?r\))?)?\s*$/u.exec(quantity);
   if (!m) return null;
   const value = Number(m[1].replace(',', '.')) / (m[2] ? Number(m[2]) : 1);
   if (!Number.isFinite(value)) return null;
   const unit = m[4] ?? '';
-  const lower = unit.toLocaleLowerCase('nb').replace(/\.$/, '');
+  const lower = unit.toLocaleLowerCase('nb').replace(/(\.|\(e?r\))$/, '');
   const key = lower in SYNONYMS ? SYNONYMS[lower] : lower;
   return { value, unit, key, separator: unit ? m[3] : '' };
 }
