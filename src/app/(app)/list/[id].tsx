@@ -12,6 +12,8 @@ import { Spacing } from '@/constants/theme';
 import { forgetItem, useCollection, useItemHistory, useItems, useMembers, useMarkSeen } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
+import { parseItem } from '@/lib/parse-item';
+import { addQuantities } from '@/lib/quantity';
 import { suggestItems } from '@/lib/suggestions';
 import { errorMessage, supabase } from '@/lib/supabase';
 import type { Item, ItemHistory } from '@/lib/types';
@@ -23,7 +25,6 @@ export default function ListScreen() {
   const { data: list, loading: listLoading } = useCollection('list', id);
   const { data: items, setData: setItems, loading, error, refetch } = useItems(id);
   const [name, setName] = useState('');
-  const [quantity, setQuantity] = useState('');
   const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { data: history, refetch: refetchHistory } = useItemHistory(id);
   const { data: members } = useMembers('list', id);
@@ -32,9 +33,16 @@ export default function ListScreen() {
 
   const unchecked = (items ?? []).filter((i) => !i.checked);
   const checked = (items ?? []).filter((i) => i.checked);
+  // «Melk 2L» → navn «Melk», mengde «2L». Forslagene matcher bare på navnet.
+  const parsed = parseItem(name);
+  const findUnchecked = (itemName: string) => {
+    const key = itemName.trim().toLocaleLowerCase('nb');
+    return unchecked.find((i) => i.name.trim().toLocaleLowerCase('nb') === key);
+  };
+  const match = parsed.name ? findUnchecked(parsed.name) : undefined;
   const suggestions = suggestItems(
     history ?? [],
-    name,
+    parsed.name,
     unchecked.map((i) => i.name),
   );
 
@@ -45,8 +53,21 @@ export default function ListScreen() {
     const trimmed = itemName.trim();
     if (!trimmed) return;
     setName('');
-    setQuantity('');
     nameRef.current?.focus();
+
+    // Står varen allerede uavhuket på lista, legges mengden til på den i stedet for en ny rad.
+    const existing = findUnchecked(trimmed);
+    if (existing) {
+      const merged = addQuantities(existing.quantity, itemQuantity?.trim() || null);
+      if (merged.length <= 50) {
+        update(existing.id, { quantity: merged }); // optimistisk
+        const { error } = await supabase.from('items').update({ quantity: merged }).eq('id', existing.id);
+        if (error) Alert.alert('Kunne ikke oppdatere', errorMessage(error));
+        refetch();
+        return;
+      }
+    }
+
     const { error } = await supabase.from('items').insert({
       list_id: id,
       name: trimmed,
@@ -56,10 +77,10 @@ export default function ListScreen() {
     refetch();
   };
 
-  const add = () => addItem(name, quantity);
+  const add = () => addItem(parsed.name, parsed.quantity);
 
   /** Trykk på forslag: legg til med en gang. Mengde man har skrevet inn vinner over den lagrede. */
-  const pickSuggestion = (s: ItemHistory) => addItem(s.name, quantity.trim() || s.quantity);
+  const pickSuggestion = (s: ItemHistory) => addItem(s.name, parsed.quantity || s.quantity);
 
   const forget = (s: ItemHistory) =>
     Alert.alert(`Glemme «${s.name}»?`, 'Varen blir ikke foreslått lenger (til du legger den til igjen).', [
@@ -184,24 +205,32 @@ export default function ListScreen() {
               <View style={[styles.addRow, { borderColor: theme.border }]}>
                 <TextField
                   ref={nameRef}
-                  style={styles.flex}
-                  placeholder="Legg til vare"
+                  style={styles.nameInput}
+                  placeholder="Legg til vare, f.eks. «Melk 2L»"
                   value={name}
                   onChangeText={setName}
                   onSubmitEditing={add}
                   submitBehavior="submit"
                   returnKeyType="done"
                 />
-                <TextField
-                  style={styles.qty}
-                  placeholder="Antall"
-                  value={quantity}
-                  onChangeText={setQuantity}
-                  onSubmitEditing={add}
-                  submitBehavior="submit"
+                <Button
+                  title="+"
+                  style={styles.addButton}
+                  onPress={add}
+                  disabled={!name.trim()}
+                  accessibilityLabel="Legg til"
                 />
-                <Button title="+" onPress={add} disabled={!name.trim()} accessibilityLabel="Legg til" />
               </View>
+              {match ? (
+                <ThemedText type="small" themeColor="textSecondary" style={styles.preview}>
+                  Står på lista: <ThemedText type="smallBold">{match.name}</ThemedText>{' '}
+                  {match.quantity ?? '1'} → {addQuantities(match.quantity, parsed.quantity)}
+                </ThemedText>
+              ) : parsed.quantity ? (
+                <ThemedText type="small" themeColor="textSecondary" style={styles.preview}>
+                  Legges til som <ThemedText type="smallBold">{parsed.name}</ThemedText> · {parsed.quantity}
+                </ThemedText>
+              ) : null}
               {suggestions.length > 0 ? (
                 <View style={styles.suggestions}>
                   {suggestions.map((s) => (
@@ -263,7 +292,11 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.one,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  qty: { width: 80 },
+  // Android kan måle tekstfelt bredere enn plassen og dytte knappen ut av skjermen:
+  // feltet får krympe, knappen gjør det ikke.
+  nameInput: { flex: 1, minWidth: 0 },
+  addButton: { flexShrink: 0, minWidth: 44 },
+  preview: { marginBottom: Spacing.two },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginBottom: Spacing.two },
   chip: {
     paddingHorizontal: Spacing.three,

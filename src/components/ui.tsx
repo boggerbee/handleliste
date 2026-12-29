@@ -1,6 +1,7 @@
 import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -54,8 +55,15 @@ export function Button({
 
 export function TextField({ style, ...props }: ComponentProps<typeof TextInput>) {
   const theme = useTheme();
+  // react-native-web kjenner ikke submitBehavior og fjerner fokus etter Enter. Oversett til
+  // web-varianten slik at feltet beholder fokus når det er bedt om (f.eks. for å legge til flere varer).
+  const webSubmit =
+    Platform.OS === 'web' && props.submitBehavior && props.submitBehavior !== 'blurAndSubmit'
+      ? ({ blurOnSubmit: false } as object)
+      : null;
   return (
     <TextInput
+      {...webSubmit}
       placeholderTextColor={theme.textSecondary}
       style={[
         styles.input,
