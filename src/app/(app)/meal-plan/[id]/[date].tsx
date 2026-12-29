@@ -1,8 +1,8 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { Alert } from '@/lib/alert';
 import { HeaderButton } from '@/components/header-button';
@@ -14,6 +14,8 @@ import { fetchMeal } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchRecipeImage } from '@/lib/recipe-image';
 import { isISODate, parseISODate, shortDate, weekdayName } from '@/lib/dates';
+import { parseItem } from '@/lib/parse-item';
+import { addQuantities } from '@/lib/quantity';
 import { errorMessage, supabase } from '@/lib/supabase';
 
 type DraftIngredient = { key: string; name: string; quantity: string };
@@ -40,7 +42,7 @@ export default function MealEditScreen() {
   const [image, setImage] = useState<{ forUrl: string | null; url: string | null }>({ forUrl: null, url: null });
   const [ingredients, setIngredients] = useState<DraftIngredient[]>([]);
   const [newName, setNewName] = useState('');
-  const [newQty, setNewQty] = useState('');
+  const newNameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [saving, setSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -63,12 +65,27 @@ export default function MealEditScreen() {
       .finally(() => setLoading(false));
   }, [planId, date, validDate]);
 
+  // «Løk 2 stk» → navn «Løk», mengde «2 stk».
+  const parsed = parseItem(newName);
+  const findIngredient = (name: string) => {
+    const key = name.trim().toLocaleLowerCase('nb');
+    return ingredients.find((i) => i.name.trim().toLocaleLowerCase('nb') === key);
+  };
+  const match = parsed.name ? findIngredient(parsed.name) : undefined;
+
   const addIngredient = () => {
-    const name = newName.trim();
+    const { name, quantity } = parsed;
     if (!name) return;
-    setIngredients((prev) => [...prev, { key: newKey(), name, quantity: newQty.trim() }]);
     setNewName('');
-    setNewQty('');
+    newNameRef.current?.focus();
+    const existing = findIngredient(name);
+    const merged = existing ? addQuantities(existing.quantity || null, quantity) : null;
+    if (existing && merged && merged.length <= 50) {
+      // Finnes ingrediensen fra før, legges mengden til på den.
+      setIngredients((prev) => prev.map((i) => (i.key === existing.key ? { ...i, quantity: merged } : i)));
+    } else {
+      setIngredients((prev) => [...prev, { key: newKey(), name, quantity: quantity ?? '' }]);
+    }
   };
 
   /** Henter bilde for lenken hvis vi ikke allerede har gjort det. */
@@ -231,28 +248,33 @@ export default function MealEditScreen() {
           ))}
           <View style={styles.inline}>
             <TextField
-              style={styles.flex}
-              placeholder="Ingrediens"
+              ref={newNameRef}
+              style={styles.nameInput}
+              placeholder="Ingrediens, f.eks. «Løk 2 stk»"
               value={newName}
               onChangeText={setNewName}
               onSubmitEditing={addIngredient}
               submitBehavior="submit"
-            />
-            <TextField
-              style={styles.qty}
-              placeholder="Mengde"
-              value={newQty}
-              onChangeText={setNewQty}
-              onSubmitEditing={addIngredient}
-              submitBehavior="submit"
+              returnKeyType="done"
             />
             <Button
               title="+"
+              style={styles.addButton}
               onPress={addIngredient}
               disabled={!newName.trim()}
               accessibilityLabel="Legg til ingrediens"
             />
           </View>
+          {match ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Står allerede: <ThemedText type="smallBold">{match.name}</ThemedText> {match.quantity || '1'} →{' '}
+              {addQuantities(match.quantity || null, parsed.quantity)}
+            </ThemedText>
+          ) : parsed.quantity ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Legges til som <ThemedText type="smallBold">{parsed.name}</ThemedText> · {parsed.quantity}
+            </ThemedText>
+          ) : null}
 
           <View style={styles.actions}>
             <Button title="Lagre" onPress={saveAndClose} loading={saving} />
@@ -284,7 +306,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   inline: { flexDirection: 'row', gap: Spacing.two },
-  qty: { width: 90 },
+  // Feltet får krympe, knappen gjør det ikke (Android kan ellers dytte den ut av skjermen).
+  nameInput: { flex: 1, minWidth: 0 },
+  addButton: { flexShrink: 0, minWidth: 44 },
   preview: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12 },
   actions: { gap: Spacing.two, marginTop: Spacing.four },
 });

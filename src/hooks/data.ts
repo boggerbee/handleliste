@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import { useRealtimeQuery } from '@/hooks/use-realtime-query';
 import { useUserId } from '@/lib/auth';
+import { planIngredientMerge } from '@/lib/merge-ingredients';
 import { supabase } from '@/lib/supabase';
 import type {
   AppNotification,
@@ -226,11 +227,37 @@ export async function fetchMeal(planId: string, date: string) {
   };
 }
 
-export async function addIngredientsToList(mealIds: string[], listId: string): Promise<number> {
-  const { data, error } = await supabase.rpc('add_meal_ingredients_to_list', {
-    p_meal_ids: mealIds,
-    p_list_id: listId,
-  });
-  if (error) throw error;
-  return data as number;
+/**
+ * Legger ingrediensene fra måltidene i en handleliste. Like varer slås sammen, og mengden
+ * legges til på varer som allerede står uavhuket på lista. RLS gjelder for alle spørringene.
+ */
+export async function addIngredientsToList(
+  mealIds: string[],
+  listId: string,
+): Promise<{ added: number; updated: number }> {
+  const [ingRes, itemRes] = await Promise.all([
+    supabase.from('meal_ingredients').select('name, quantity, position, meals!inner(date)').in('meal_id', mealIds),
+    supabase.from('items').select('id, name, quantity').eq('list_id', listId).eq('checked', false),
+  ]);
+  if (ingRes.error) throw ingRes.error;
+  if (itemRes.error) throw itemRes.error;
+
+  // Samme rekkefølge som i måltidsplanen: dag for dag, så rekkefølgen i oppskriften.
+  const ingredients = (ingRes.data as unknown as (MealIngredient & { meals: { date: string } })[]).sort(
+    (a, b) => a.meals.date.localeCompare(b.meals.date) || a.position - b.position,
+  );
+  const { inserts, updates } = planIngredientMerge(ingredients, itemRes.data);
+
+  for (const u of updates) {
+    const { error } = await supabase.from('items').update({ quantity: u.quantity }).eq('id', u.id);
+    if (error) throw error;
+  }
+  if (inserts.length > 0) {
+    const base = Date.now() / 1000;
+    const { error } = await supabase
+      .from('items')
+      .insert(inserts.map((i, n) => ({ list_id: listId, name: i.name, quantity: i.quantity, position: base + n * 0.001 })));
+    if (error) throw error;
+  }
+  return { added: inserts.length, updated: updates.length };
 }

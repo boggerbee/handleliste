@@ -27,13 +27,15 @@ export function AddToListModal({
   const pick = async (listId: string, listName: string) => {
     setBusy(listId);
     try {
-      const added = await addIngredientsToList(mealIds, listId);
+      const { added, updated } = await addIngredientsToList(mealIds, listId);
       onClose();
+      const parts = [
+        added > 0 ? `${added} ${added === 1 ? 'ny vare' : 'nye varer'}` : null,
+        updated > 0 ? `${updated} ${updated === 1 ? 'vare' : 'varer'} fikk økt mengde` : null,
+      ].filter(Boolean);
       Alert.alert(
         'Lagt i handlelista',
-        added === 0
-          ? `Alle ingrediensene står allerede på «${listName}».`
-          : `${added} ${added === 1 ? 'vare' : 'varer'} lagt til i «${listName}».`,
+        parts.length === 0 ? 'Fant ingen ingredienser å legge til.' : `«${listName}»: ${parts.join(', ')}.`,
       );
     } catch (e) {
       Alert.alert('Kunne ikke legge til', errorMessage(e));
