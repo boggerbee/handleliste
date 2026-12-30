@@ -7,6 +7,11 @@ export type RealtimeSource = {
   table: string;
   /** Postgres-filter, f.eks. `list_id=eq.<uuid>`. Brukes for INSERT/UPDATE. */
   filter?: string;
+  /**
+   * Hent på nytt ved hver sletting i tabellen, også rader vi ikke viser (f.eks. varer når
+   * vi viser antall varer per liste). DELETE-hendelser inneholder bare id-en.
+   */
+  refetchOnAnyDelete?: boolean;
 };
 
 type Options<T> = {
@@ -83,7 +88,7 @@ export function useRealtimeQuery<T>({ key, fetcher, sources, idsOf, enabled = tr
 
     const parsedSources: RealtimeSource[] = JSON.parse(sourcesKey);
     const channel = supabase.channel(`rq:${key}:${Math.random().toString(36).slice(2)}`);
-    for (const { table, filter } of parsedSources) {
+    for (const { table, filter, refetchOnAnyDelete } of parsedSources) {
       for (const event of ['INSERT', 'UPDATE'] as const) {
         channel.on('postgres_changes', { event, schema: 'public', table, filter }, scheduleRefetch);
       }
@@ -92,7 +97,7 @@ export function useRealtimeQuery<T>({ key, fetcher, sources, idsOf, enabled = tr
         const current = dataRef.current;
         const ids = current !== undefined && idsOfRef.current ? new Set(idsOfRef.current(current)) : null;
         // Rader uten id (f.eks. medlemstabellene med sammensatt nøkkel) gir alltid ny henting.
-        if (!ids || !deletedId || ids.has(deletedId)) scheduleRefetch();
+        if (refetchOnAnyDelete || !ids || !deletedId || ids.has(deletedId)) scheduleRefetch();
       });
     }
     channel.subscribe();

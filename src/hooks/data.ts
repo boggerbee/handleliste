@@ -38,9 +38,11 @@ export const TARGETS = {
 const ids = <T extends { id: string }>(rows: T[]) => rows.map((r) => r.id);
 
 export type WithMembers<T> = T & { members: Member[] };
+/** Antall uavhukede varer ligger i open_items[0].count (bare for handlelister). */
+export type ListOverview = WithMembers<ShoppingList> & { open_items?: { count: number }[] };
 
-/** Handlelister eller måltidsplaner brukeren er medlem av, med medlemmene. */
-export function useCollections(type: 'list'): ReturnType<typeof useRealtimeQuery<WithMembers<ShoppingList>[]>>;
+/** Handlelister eller måltidsplaner brukeren er medlem av, med medlemmene (og antall varer for lister). */
+export function useCollections(type: 'list'): ReturnType<typeof useRealtimeQuery<ListOverview[]>>;
 export function useCollections(type: 'meal_plan'): ReturnType<typeof useRealtimeQuery<WithMembers<MealPlan>[]>>;
 export function useCollections(type: ShareTarget) {
   const userId = useUserId();
@@ -48,15 +50,25 @@ export function useCollections(type: ShareTarget) {
   return useRealtimeQuery<WithMembers<ShoppingList | MealPlan>[]>({
     key: `${t.table}:${userId}`,
     fetcher: async () => {
-      const { data, error } = await supabase
-        .from(t.table)
-        .select(`*, members:${t.membersTable}(user_id, role, profiles(display_name))`)
-        .order('created_at');
+      const members = `members:${t.membersTable}(user_id, role, profiles(display_name))`;
+      const query =
+        type === 'list'
+          ? supabase
+              .from(t.table)
+              .select(`*, ${members}, open_items:items(count)`)
+              .eq('open_items.checked', false)
+          : supabase.from(t.table).select(`*, ${members}`);
+      const { data, error } = await query.order('created_at');
       if (error) throw error;
       return data as unknown as WithMembers<ShoppingList | MealPlan>[];
     },
     // Ufiltrert: RLS gjør at vi bare får hendelser for medlemmer av våre egne lister/planer.
-    sources: [{ table: t.table }, { table: t.membersTable }],
+    sources: [
+      { table: t.table },
+      { table: t.membersTable },
+      // Antall varer: endringer i varene i våre lister (slettinger kan ikke filtreres).
+      ...(type === 'list' ? [{ table: 'items', refetchOnAnyDelete: true }] : []),
+    ],
     idsOf: ids,
   });
 }

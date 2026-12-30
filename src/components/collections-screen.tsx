@@ -9,7 +9,7 @@ import { NotificationBanner } from '@/components/notification-banner';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, ErrorText, Label, Loading, Row, TextField } from '@/components/ui';
 import { BottomTabInset, Spacing } from '@/constants/theme';
-import { TARGETS, useCollections, useNotifications } from '@/hooks/data';
+import { type ListOverview, TARGETS, useCollections, useNotifications } from '@/hooks/data';
 import { useTheme } from '@/hooks/use-theme';
 import { useUserId } from '@/lib/auth';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -40,6 +40,13 @@ export function CollectionsScreen({ type }: { type: ShareTarget }) {
   const [creating, setCreating] = useState(false);
   const { data: notifications, refetch: refetchNotifications } = useNotifications();
   const mine = (notifications ?? []).filter((n) => (type === 'list' ? n.list_id : n.meal_plan_id));
+
+  /** «5 varer» eller «Tom». Antall varer finnes bare for handlelister. */
+  const subtitleFor = (item: ListOverview) => {
+    const count = item.open_items?.[0]?.count;
+    if (count === undefined) return null;
+    return count === 0 ? 'Tom' : `${count} ${count === 1 ? 'vare' : 'varer'}`;
+  };
 
   const open = (id: string) => {
     if (type === 'list') router.push({ pathname: '/list/[id]', params: { id } });
@@ -102,7 +109,7 @@ export function CollectionsScreen({ type }: { type: ShareTarget }) {
         renderItem={({ item }) => (
           <Row
             title={item.name}
-            subtitle={item.owner_id === userId ? null : 'Delt med deg'}
+            subtitle={subtitleFor(item)}
             onPress={() => open(item.id)}
             right={
               <View style={styles.inline}>
