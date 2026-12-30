@@ -16,6 +16,7 @@ export async function fetchRecipe(pageUrl: string): Promise<RecipeInfo | null> {
     return {
       image: typeof data.image === 'string' ? data.image : null,
       ingredients: Array.isArray(data.ingredients) ? data.ingredients.filter((i) => typeof i === 'string') : [],
+      servings: Number.isInteger(data.servings) ? (data.servings as number) : null,
     };
   } catch {
     return null;

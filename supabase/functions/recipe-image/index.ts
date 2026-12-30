@@ -5,7 +5,7 @@
 // - verify_jwt (standard) er på: bare innloggede brukere når fram hit.
 // - Kun http/https på standardporter, og vertsnavnet må ikke peke til private/interne adresser.
 // - Omdirigeringer følges manuelt (maks 3) og sjekkes på nytt.
-// - Tidsgrense og maks 1 MB lest. Returnerer bare bildeadressen, aldri sideinnholdet.
+// - Tidsgrense og maks 1 MB lest. Returnerer bare bilde, ingredienser og porsjoner, aldri sideinnholdet.
 import { extractRecipe, type RecipeInfo } from '../_shared/recipe-image-parse.ts';
 
 const CORS = {
@@ -125,8 +125,12 @@ Deno.serve(async (req) => {
   try {
     // Svaret har fortsatt «image» øverst, så eldre versjoner av appen virker som før.
     const recipe = await findRecipe(url);
-    return json({ image: recipe?.image ?? null, ingredients: recipe?.ingredients ?? [] });
+    return json({
+      image: recipe?.image ?? null,
+      ingredients: recipe?.ingredients ?? [],
+      servings: recipe?.servings ?? null,
+    });
   } catch {
-    return json({ image: null, ingredients: [] });
+    return json({ image: null, ingredients: [], servings: null });
   }
 });

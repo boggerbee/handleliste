@@ -62,3 +62,21 @@ export function addQuantities(existing: string | null, added: string | null): st
   }
   return fallback;
 }
+
+
+/**
+ * Skalerer alle tall i en mengde, f.eks. for et annet antall porsjoner:
+ * «400 g» × 1,5 → «600 g», «1/2 ts» × 2 → «1 ts», «2-3 fedd» × 2 → «4-6 fedd». Uten mengde: uendret.
+ */
+export function scaleQuantity(quantity: string | null, factor: number): string | null {
+  if (quantity == null || factor === 1) return quantity;
+  return quantity.replace(/\d+(?:[.,]\d+)?(?:\/\d+)?/g, (n) => {
+    const [num, den] = n.split('/');
+    const value = (Number(num.replace(',', '.')) / (den ? Number(den) : 1)) * factor;
+    if (!Number.isFinite(value)) return n;
+    // Store tall rundes til hele, små til én eller to desimaler.
+    const decimals = value >= 10 ? 0 : value >= 1 ? 1 : 2;
+    const rounded = Math.round(value * 10 ** decimals) / 10 ** decimals;
+    return format(rounded || value);
+  });
+}

@@ -1,16 +1,53 @@
 /**
  * Leser en oppskriftsside: forhåndsvisningsbilde (og:image, twitter:image eller «image» i JSON-LD)
- * og ingredienslista (recipeIngredient i schema.org/Recipe). Rene funksjoner uten avhengigheter,
+ * ingredienslista (recipeIngredient) og antall porsjoner (recipeYield) i schema.org/Recipe. Rene funksjoner uten avhengigheter,
  * slik at de deles mellom appen (native) og Edge Function `recipe-image` (web).
  */
 
-export type RecipeInfo = { image: string | null; ingredients: string[] };
+export type RecipeInfo = { image: string | null; ingredients: string[]; servings: number | null };
 
 const MAX_INGREDIENTS = 100;
 const MAX_INGREDIENT_LENGTH = 200;
 
 export function extractRecipe(html: string, baseUrl: string): RecipeInfo {
-  return { image: extractRecipeImage(html, baseUrl), ingredients: extractIngredients(html) };
+  return {
+    image: extractRecipeImage(html, baseUrl),
+    ingredients: extractIngredients(html),
+    servings: extractServings(html),
+  };
+}
+
+/** Antall porsjoner fra recipeYield («4», «4 porsjoner», 4 eller ["4", "4 porsjoner"]). */
+export function extractServings(html: string): number | null {
+  for (const body of jsonLdBlocks(html)) {
+    try {
+      const recipe = recipeFrom(JSON.parse(body));
+      if (!recipe) continue;
+      const yields = Array.isArray(recipe.recipeYield) ? recipe.recipeYield : [recipe.recipeYield];
+      for (const y of yields) {
+        const n = typeof y === 'number' ? y : typeof y === 'string' ? Number(/\d+/.exec(y)?.[0]) : NaN;
+        if (Number.isInteger(n) && n >= 1 && n <= 100) return n;
+      }
+      return null;
+    } catch {
+      // Ugyldig JSON-LD; prøv neste.
+    }
+  }
+  return null;
+}
+
+/** Første schema.org/Recipe i en JSON-LD-node (også inne i lister og @graph). */
+function recipeFrom(node: unknown): Record<string, unknown> | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const found = recipeFrom(n);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  return isRecipe(obj) ? obj : recipeFrom(obj['@graph']);
 }
 
 /** Ingrediensene fra første schema.org/Recipe i sidens JSON-LD, ryddet og uten duplikater. */
