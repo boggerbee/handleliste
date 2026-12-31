@@ -31,8 +31,11 @@ export default function ListScreen() {
   useMarkSeen('list', id);
   const openShare = () => router.push({ pathname: '/share', params: { type: 'list', id } });
 
-  const unchecked = (items ?? []).filter((i) => !i.checked);
-  const checked = (items ?? []).filter((i) => i.checked);
+  const sorted = [...(items ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, 'nb', { sensitivity: 'base', numeric: true }),
+  );
+  const unchecked = sorted.filter((i) => !i.checked);
+  const checked = sorted.filter((i) => i.checked);
   // «Melk 2L» → navn «Melk», mengde «2L». Forslagene matcher bare på navnet.
   const parsed = parseItem(name);
   const findUnchecked = (itemName: string) => {
